@@ -44,7 +44,7 @@ extension BridgeInstallError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .pluginMissing:
-            return "应用内没有找到桥接插件（HarnessLightBridge）。请重新安装 Harness Light。"
+            return "应用内没有找到桥接插件（HarnessLightBridge）。请重新安装 迈从滑祖器。"
         case .copyFailed(let reason):
             return "复制桥接插件失败：\(reason)"
         }

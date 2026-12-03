@@ -124,7 +124,7 @@ public struct DiagnosticsReport {
     public static func export(_ text: String) -> URL? {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "harness-light-diagnostics.txt"
-        panel.title = "Harness Light Diagnostics"
+        panel.title = "迈从滑祖器 诊断"
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
         try? text.write(to: url, atomically: true, encoding: .utf8)
         return url

@@ -145,6 +145,29 @@ if let flag = CommandLine.arguments.firstIndex(of: "--wheel-test"),
     exit(0)
 }
 
+if let flag = CommandLine.arguments.firstIndex(of: "--wheel-burst"),
+   flag + 2 < CommandLine.arguments.count,
+   let count = Int(CommandLine.arguments[flag + 1]),
+   let gap = UInt32(CommandLine.arguments[flag + 2]) {
+    // Simulates one continuous slide: N notches spaced `gap` ms apart.
+    let switcher = ModelSwitcher()
+    let done = DispatchSemaphore(value: 0)
+    var results = 0
+    switcher.onLog = { print("log: \($0)") }
+    switcher.onResult = { message in
+        results += 1
+        print("result #\(results): \(message)")
+        done.signal()
+    }
+    for _ in 0..<count {
+        switcher.step(1, field: "reasoning")
+        usleep(gap * 1000)
+    }
+    _ = done.wait(timeout: .now() + 6)
+    print("notches=\(count) results=\(results) (expected 1 for one slide)")
+    exit(0)
+}
+
 if let flag = CommandLine.arguments.firstIndex(of: "--model-step"),
    flag + 1 < CommandLine.arguments.count,
    let delta = Int(CommandLine.arguments[flag + 1]) {
@@ -225,7 +248,7 @@ if CommandLine.arguments.contains("--activate-test") {
 }
 
 if CommandLine.arguments.contains("--version") {
-    print("Harness Light \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
+    print("迈从滑祖器 \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
     exit(0)
 }
 
@@ -545,7 +568,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered, defer: false
             )
-            window.title = "Harness Light"
+            window.title = "迈从滑祖器"
             window.center()
             window.contentViewController = NSHostingController(
                 rootView: SettingsView().environmentObject(state)

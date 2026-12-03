@@ -27,7 +27,7 @@ export const name = 'harness-light-bridge'
 
 const VERSION = '1.0.0'
 const HEARTBEAT_MS = 2000
-const POLL_MS = 120
+const POLL_MS = 40
 const CATALOG_TTL_MS = 60_000
 const RESPONSE_TTL_MS = 60 * 60 * 1000
 
@@ -511,8 +511,11 @@ export function apply(ctx, config = {}) {
       index = levels.findIndex(level => !level.teams && level.id === currentId)
       if (index < 0) index = 0
     }
-    const nextIndex = ((index + step) % count + count) % count
+    // Clamp at both ends: the slider locks at the minimum / maximum instead of
+    // wrapping around, so the wheel cannot jump from "Off" to the Team rung.
+    const nextIndex = Math.min(count - 1, Math.max(0, index + step))
     const next = levels[nextIndex]
+    const atEdge = nextIndex === index && step !== 0
 
     if (next.teams) {
       if (teamTargets.length === 0) {
@@ -600,7 +603,7 @@ export function apply(ctx, config = {}) {
       model: selection.model,
       name: catalogName(selection.provider, selection.model),
     }
-    log(`effort step ${step}: ${levels[index].id} -> ${next.teams ? 'teams' : next.id} (${nextIndex + 1}/${count}) on ${selection.provider}/${selection.model}`)
+    log(`effort step ${step}: ${levels[index].id} -> ${next.teams ? 'teams' : next.id} (${nextIndex + 1}/${count})${atEdge ? ' [locked at edge]' : ''} on ${selection.provider}/${selection.model}`)
     return {
       ok: true,
       field: 'reasoning',
@@ -632,7 +635,8 @@ export function apply(ctx, config = {}) {
     }
     if (index < 0) index = 0
     const count = entries.length
-    const nextIndex = ((index + step) % count + count) % count
+    // Same edge lock as the reasoning ladder: no wrap-around.
+    const nextIndex = Math.min(count - 1, Math.max(0, index + step))
     const next = entries[nextIndex]
     // Keep the explicit reasoning effort the user already chose; only the
     // route changes. Models without that effort fall back to adapter defaults.
@@ -658,7 +662,7 @@ export function apply(ctx, config = {}) {
 
     currentName = { provider: next.provider, model: next.model, name: next.name }
     lastChosen = nextSelection
-    log(`model step ${step}: ${index + 1} -> ${nextIndex + 1}/${count} ${next.provider}/${next.model}`)
+    log(`model step ${step}: ${index + 1} -> ${nextIndex + 1}/${count} ${next.provider}/${next.model}${nextIndex === index && step !== 0 ? ' [locked at edge]' : ''}`)
     return {
       ok: true,
       provider: next.provider,

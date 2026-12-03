@@ -5,15 +5,15 @@
     <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
     <key>CFBundleExecutable</key><string>HarnessLight</string>
     <key>CFBundleIdentifier</key><string>cn.harnesslight.app</string>
-    <key>CFBundleName</key><string>Harness Light</string>
-    <key>CFBundleDisplayName</key><string>Harness Light</string>
+    <key>CFBundleName</key><string>迈从滑祖器</string>
+    <key>CFBundleDisplayName</key><string>迈从滑祖器</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.0.0</string>
+    <key>CFBundleShortVersionString</key><string>1.1.0</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSHumanReadableCopyright</key><string>Harness Light — local-only DeepSeek Harness status light for the MCHOSE G87 V3</string>
+    <key>NSHumanReadableCopyright</key><string>迈从滑祖器 — DeepSeek Harness 伴侣（MCHOSE G87 V3 灯效 / 侧键 / 滚轮）</string>
 </dict>
 </plist>

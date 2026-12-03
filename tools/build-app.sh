@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="${0:A:h:h}"
 PACKAGE="$ROOT"
 BUILD_DIR="${TMPDIR:-/tmp}harness-light-build"
-APP="$ROOT/dist/Harness Light.app"
+APP="$ROOT/dist/迈从滑祖器.app"
 ICONSET="$BUILD_DIR/AppIcon.iconset"
 BUNDLE_ID="cn.harnesslight.app"
 APP_NAME="HarnessLight"
@@ -23,14 +23,19 @@ echo "==> Bundling the DeepSeek Harness bridge plugin"
 rm -rf "$APP/Contents/Resources/HarnessLightBridge"
 cp -R "$PACKAGE/bridge-plugin" "$APP/Contents/Resources/HarnessLightBridge"
 
-echo "==> Generating icon"
+echo "==> Generating icon from tools/assets/app-icon-1024.png"
 mkdir -p "$ICONSET"
-swiftc -O "$PACKAGE/tools/make-icon.swift" -o "$BUILD_DIR/make-icon"
-"$BUILD_DIR/make-icon" "$BUILD_DIR/icon.png"
+SOURCE_ICON="$PACKAGE/tools/assets/app-icon-1024.png"
+if [[ ! -f "$SOURCE_ICON" ]]; then
+  echo "    (asset missing, falling back to the drawn icon)"
+  swiftc -O "$PACKAGE/tools/make-icon.swift" -o "$BUILD_DIR/make-icon"
+  "$BUILD_DIR/make-icon" "$BUILD_DIR/icon.png"
+  SOURCE_ICON="$BUILD_DIR/icon.png"
+fi
 for s in 16 32 128 256 512; do
-  sips -z "$s" "$s" "$BUILD_DIR/icon.png" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+  sips -z "$s" "$s" "$SOURCE_ICON" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
   doubled=$((s * 2))
-  sips -z "$doubled" "$doubled" "$BUILD_DIR/icon.png" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+  sips -z "$doubled" "$doubled" "$SOURCE_ICON" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 

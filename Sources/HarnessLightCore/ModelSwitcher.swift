@@ -22,8 +22,12 @@ public final class ModelSwitcher {
     public var onResult: ((String) -> Void)?
     public var onLog: ((String) -> Void)?
 
-    /// How long a burst of notches is allowed to accumulate before it is sent.
-    private let settleDelay: TimeInterval = 0.06
+    /// One complete wheel slide = one level. A slide's notches arrive as a
+    /// burst; stepping each one overshoots several rungs for a single flick.
+    /// Any notch within this window is treated as the same slide, so the
+    /// ladder moves once per gesture. A deliberate pause starts a new slide.
+    private let gestureGap: TimeInterval = 0.18
+    private var lastGestureAt = Date.distantPast
 
     private let queue = DispatchQueue(label: "harness-light.model-switcher", qos: .userInitiated)
     private let bridge: BridgeClient
@@ -44,12 +48,16 @@ public final class ModelSwitcher {
         guard delta != 0 else { return }
         queue.async { [weak self] in
             guard let self else { return }
-            self.queuedDelta += delta
+            let now = Date()
+            if now.timeIntervalSince(self.lastGestureAt) < self.gestureGap {
+                // Same continuous slide: keep the window alive, do not step.
+                self.lastGestureAt = now
+                return
+            }
+            self.lastGestureAt = now
+            self.queuedDelta = delta
             self.queuedField = field
-            self.flushWorkItem?.cancel()
-            let work = DispatchWorkItem { [weak self] in self?.flush() }
-            self.flushWorkItem = work
-            self.queue.asyncAfter(deadline: .now() + self.settleDelay, execute: work)
+            self.flush()
         }
     }
 
@@ -64,7 +72,7 @@ public final class ModelSwitcher {
     }
 
     private func flush() {
-        let delta = queuedDelta
+        var delta = queuedDelta
         let field = queuedField
         queuedDelta = 0
         guard delta != 0 else { return }

@@ -264,8 +264,10 @@ public final class KeyboardMonitor {
 
         let delta = wheel > 0 ? 1 : -1
         let now = Date()
-        // Debounce firmware repeats while the notch is still settling.
-        guard now.timeIntervalSince(lastWheelAt) > 0.04 else { return }
+        // One report can carry one detent; some firmware sends a follow-up
+        // ±1 for the same detent, so only exact duplicates within 4 ms are
+        // dropped. Anything slower than that is a real notch and must step.
+        guard now.timeIntervalSince(lastWheelAt) > 0.004 else { return }
         lastWheelAt = now
 
         // Only drive the model picker while DeepSeek Harness is frontmost; the

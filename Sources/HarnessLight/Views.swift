@@ -27,7 +27,7 @@ struct MenuBarContent: View {
                 Circle()
                     .fill(indicatorColor)
                     .frame(width: 10, height: 10)
-                Text("Harness Light").font(.headline)
+                Text("迈从滑祖器").font(.headline)
                 Spacer()
                 Text(title).font(.subheadline).foregroundColor(.secondary)
             }

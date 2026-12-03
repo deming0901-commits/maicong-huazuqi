@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT="${0:A:h:h}"
-APP="$ROOT/dist/Harness Light.app"
-DMG="$ROOT/dist/Harness Light.dmg"
+APP="$ROOT/dist/迈从滑祖器.app"
+DMG="$ROOT/dist/迈从滑祖器.dmg"
 STAGE="$ROOT/dist/dmg-stage"
 
 [ -d "$APP" ] || { echo "build the app first: tools/build-app.sh"; exit 1; }
@@ -13,11 +13,11 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-cp "$ROOT/bridge-plugin/README.md" "$STAGE/Harness Light 桥接插件说明.md"
+cp "$ROOT/bridge-plugin/README.md" "$STAGE/迈从滑祖器 桥接插件说明.md"
 cat > "$STAGE/安装说明.txt" <<'TXT'
-Harness Light — DeepSeek Harness 状态灯（迈从 G87 V3）
+迈从滑祖器 — DeepSeek Harness 伴侣（迈从 G87 V3）
 
-1. 把 Harness Light 拖到 Applications，首次打开时按提示授予：
+1. 把「迈从滑祖器」拖到 Applications，首次打开时按提示授予：
    - 输入监控：读取键盘滚轮
    - 辅助功能：侧键把 DeepSeek Harness 窗口跨 Space 提到前台
 2. 安装桥接插件（状态与模型切换必需）：
@@ -40,7 +40,7 @@ TXT
 
 echo "==> Creating compressed DMG"
 rm -f "$DMG"
-hdiutil create -volname "Harness Light" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+hdiutil create -volname "迈从滑祖器" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
 rm -rf "$STAGE"
 echo "==> Built: $DMG"
 ls -lh "$DMG"
