@@ -139,3 +139,11 @@ tools/                        图标、打包、DMG
 - **侧键冷启动**：改动 `HarnessApp.swift` / `DSHSingleton.swift` 前必读
   [`docs/COLD-START-RULES.md`](docs/COLD-START-RULES.md)。那四条规则对应四类已经修过
   一次的故障，`SelfTest` 里有结构断言守着，`.git/hooks/pre-commit` 会拒绝自检不过的提交。
+
+## 换型号 / 移植
+
+- [`docs/AI-KEY-FACTS.md`](docs/AI-KEY-FACTS.md)：协议、HID 接口、侧键、灯效、桥接、
+  余额、冷启动的结构化事实（带可信度标记），给 AI 或新同事看的第一份文件。
+- [`docs/device-profiles.json`](docs/device-profiles.json)：机器可读的型号/协议/命令表。
+- [`docs/PORTING-OTHER-MODELS.md`](docs/PORTING-OTHER-MODELS.md)：适配 G98 V3 /
+  K87 V3 / V1 代键盘的逐步确认清单。

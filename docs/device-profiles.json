@@ -1,0 +1,206 @@
+{
+  "schema": "maicong-huazuqi/device-profiles@1",
+  "note": "Machine-readable facts for adapting other MCHOSE keyboards. confidence: verified = measured on G87 V3 here; sourced = from M HUB 2.0 web driver / WorkBuddy Windows package, not measured here; unknown = must be probed.",
+  "app": {
+    "bundleId": "cn.harnesslight.app",
+    "version": "1.3.0",
+    "baselineTag": "v0.3.0-baseline",
+    "build": "swift build -c release --disable-sandbox && ./tools/build-app.sh",
+    "selfTest": ".build/release/SelfTest"
+  },
+  "protocols": {
+    "qhw": {
+      "confidence": "verified",
+      "vendorId": 14391,
+      "reportId": 77,
+      "version": 1,
+      "flags": 3,
+      "bizCode": 0,
+      "headerLength": 8,
+      "checksum": "xor of bytes[2 .. 8+payloadLength-1], excluding report id and checksum byte",
+      "handshake": [170, 85, 170, 85, 170, 85],
+      "interFrameDelayMs": 70,
+      "vendorUsagePage": 65280,
+      "vendorUsage": 1,
+      "commands": {
+        "broadcastOccupy": 34,
+        "getLightEffectParams": 512,
+        "getProfileConfig": 517,
+        "setLightEffectMode": 770,
+        "setLightEffectParams": 771,
+        "setProfileConfig": 779,
+        "setWheelMode": 783
+      },
+      "lighting": {
+        "sideBandIndex": 2,
+        "configIndexFormula": "(profileIndex & 0x1f) | (bandIndex << 5)",
+        "customColorIndex": 9,
+        "randomColorIndex": 8,
+        "effectModes": { "still": 3, "flowing": 1, "neon": 2, "breathing": 4 },
+        "writeOrder": [512, 771, 770, 779],
+        "keepAliveSeconds": 3,
+        "occupyEverySeconds": 4,
+        "occupyPayload": "[0x00] + 8-byte browserId + 8-byte base36(expiryMs)"
+      }
+    },
+    "legacy13": {
+      "confidence": "sourced",
+      "reportLength": 20,
+      "reportId": 19,
+      "layout": "[0]=0x13 [1]=0x31 [2]=0x02 [3]=mode [4]=brightness [5..7]=rgb [8]=ledCount [19]=additive checksum",
+      "vendorId": 16868,
+      "usagePage": 65282,
+      "usage": 2
+    }
+  },
+  "interfaces": {
+    "qhwControl": { "usagePage": 65280, "usage": 1, "confidence": "verified" },
+    "mouse": { "usagePage": 1, "usage": 2, "confidence": "verified", "report": "[id, buttons, dx, dy, wheel]", "wheelIndex": 4, "forwardButtonMask": 16 },
+    "consumer": { "usagePage": 12, "usage": 1, "confidence": "verified", "muteUsage": 226 },
+    "keyboard": { "usagePage": 1, "usage": 6, "confidence": "verified", "functionKeys": "0x68..0x6f = F13..F20" }
+  },
+  "sideKeyEvents": {
+    "qhw1792": {
+      "confidence": "verified",
+      "command": 1792,
+      "flagsByteIndex": 2,
+      "flagsValue": 1,
+      "bitmapBytes": [8, 9],
+      "requiredBitmapMask": 16384,
+      "wheelModeByteIndex": 26,
+      "wheelModes": { "volume": 0, "brightness": 1, "wheel": 2 },
+      "echoGuardSeconds": 0.6,
+      "note": "2.4G firmware. Host 783 writes are echoed as 1792; ignore them for 0.6s."
+    },
+    "qhw1794": {
+      "confidence": "verified",
+      "command": 1794,
+      "minPayloadLengthAtByte3": 2,
+      "press": { "byte8": 1, "byte9": 1 },
+      "release": { "byte8": 1, "byte9": 0 },
+      "note": "Wired 0.19. Carries no wheel mode; force mode 2 after handling."
+    },
+    "consumerMute": { "confidence": "verified", "usagePage": 12, "usage": 226 },
+    "functionKeys": { "confidence": "verified", "usageRange": [104, 111] },
+    "mouseForward": { "confidence": "verified", "buttonsByteIndex": 1, "mask": 16 }
+  },
+  "wheel": {
+    "confidence": "verified",
+    "source": "HID mouse interface, not CGEventTap (keyboard wheel produces no macOS scroll event)",
+    "debounceMs": 4,
+    "gestureSettleMs": 220,
+    "behavior": "accumulate notches; one complete slide = one level in the sign direction",
+    "wheelModeCommand": 783
+  },
+  "reasoningLadder": {
+    "confidence": "verified",
+    "levels": ["off", "low", "high", "max", "team"],
+    "displayNames": { "off": "Off", "low": "Low", "high": "High", "max": "Max", "team": "智能体团队协作" },
+    "wrap": false,
+    "teamToggle": "agentTeams.setEnabled(agent, bool)",
+    "targets": "explicit session + every blank draft session",
+    "note": "Agent teams only in the DeepSeek adapter here; other providers may expose fewer levels."
+  },
+  "bridge": {
+    "directoryMac": "~/Library/Application Support/HarnessLight/bridge",
+    "heartbeat": "heartbeat.json, every 2s, stale after 20s",
+    "commands": "commands/cmd-<uuid>.json, polled every 40ms",
+    "responses": "responses/res-<uuid>.json",
+    "status": "status/<session>.json with state execution|attention|completion",
+    "commandsSchema": {
+      "step": { "id": "string", "cmd": "step", "delta": "int", "field": "reasoning|model", "sessionId": "string|null", "at": "epoch" },
+      "balance": { "id": "string", "cmd": "balance", "at": "epoch" },
+      "diagnose": { "id": "string", "cmd": "diagnose", "at": "epoch" }
+    },
+    "responseSchema": {
+      "id": "string", "ok": "bool", "effort": "string", "effortName": "string",
+      "index": "int", "count": "int", "error": "string", "balance": "double",
+      "currency": "string", "at": "epoch"
+    },
+    "defaultSelection": {
+      "file": "~/.dsh/profiles/desktop/cordis.patch.yml",
+      "entryId": "agent-default-model",
+      "fields": ["provider", "model", "reasoningEffort"],
+      "note": "write atomically; Loader hot-reloads. saveSelection() fails with HMR transactions cannot be nested."
+    }
+  },
+  "balance": {
+    "confidence": "verified",
+    "service": "deepseekAccount.getBalance(client)",
+    "client": { "version": "0.2.2-rc.5", "locale": "zh-Hans", "timezoneOffsetSeconds": "-new Date().getTimezoneOffset()*60" },
+    "response": "status ready -> value[] + bonusWallets[], each { balance: string, currency }",
+    "sum": "same currency, recharge + bonus",
+    "defaultThreshold": 8.8,
+    "alertLook": { "color": "#FF0000", "brightnessRange": [26, 99], "effect": "app-driven breathe, period ~2.3s" }
+  },
+  "coldStart": {
+    "pollIntervalSeconds": 0.2,
+    "stableWindowSeconds": 1.2,
+    "launchDeadlineSeconds": 20,
+    "launchGapSeconds": 0.9,
+    "maxLaunches": 8,
+    "channels": ["workspace", "open -n -b", "open -n -a", "direct exec"],
+    "bringForwardDelays": [0.25, 0.6, 1.2, 2.2, 3.6, 5.0],
+    "fakeAliveRecheckSeconds": 0.6,
+    "doNot": "do not use LaunchServices open/reopen while the process has no window; it spawns duplicate instances that fight the single-instance lock"
+  },
+  "devices": [
+    {
+      "model": "G87 V3",
+      "confidence": "verified",
+      "protocol": "qhw",
+      "productIds": { "wired": 8233, "wireless24g": 4117 },
+      "productNames": ["MCHOSE G87 V3 (8K)", "MCHOSE G87 V3 2.4G"],
+      "ledCount": 12,
+      "sideBandIndex": 2,
+      "sideKey": ["qhw1794", "qhw1792"],
+      "notes": "wired preferred when both enumerate; side key emits 1794 on 0.19 and 1792 on 0.29"
+    },
+    {
+      "model": "G98 V3",
+      "confidence": "sourced",
+      "protocol": "qhw",
+      "productIds": { "wired": 8229 },
+      "ledCount": null,
+      "sideBandIndex": null,
+      "sideKey": [],
+      "notes": "same QHW family per M HUB model table; band/LED/side-key unknown"
+    },
+    {
+      "model": "K87 V3",
+      "confidence": "sourced",
+      "protocol": "qhw",
+      "productIds": { "wired": 8227 },
+      "ledCount": null,
+      "sideBandIndex": null,
+      "sideKey": [],
+      "notes": "same QHW family per M HUB model table"
+    },
+    {
+      "model": "G87 (V1)",
+      "confidence": "sourced",
+      "protocol": "legacy13",
+      "productIds": { "wired": 8193 },
+      "sideKey": [],
+      "notes": "no vendor side-key event observed; lighting via 20-byte 0x13 report"
+    },
+    {
+      "model": "G87 V2 / 2.4G",
+      "confidence": "sourced",
+      "protocol": "legacy13",
+      "productIds": { "wired": 8196 },
+      "sideKey": [],
+      "notes": ""
+    }
+  ],
+  "probes": {
+    "enumerate": "--probe",
+    "vendorDump": "--vendor-dump",
+    "vendorSelect": "--vendor-probe",
+    "launchTest": "--launch-test",
+    "balance": "--balance",
+    "wheelBurst": "--wheel-burst <notches> <gapMs>",
+    "ax": "--ax-probe / --ax-minimize",
+    "hotkey": "--hotkey-test"
+  }
+}
