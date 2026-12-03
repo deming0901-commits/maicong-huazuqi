@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Harness Light bridge",
+    "description": "Reports session state (executing / needs you / just finished) to the Harness Light menu-bar app and accepts its model-step commands, so the MCHOSE G87 V3 wheel can switch DeepSeek Harness models.",
+    "detail": "docs/DETAIL.md"
+  }
+}

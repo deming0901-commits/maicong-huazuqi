@@ -1,0 +1,383 @@
+import Foundation
+import SwiftUI
+import HarnessLightCore
+
+final class AppState: ObservableObject {
+    @Published var preferences: Preferences
+    @Published var aggregate: AggregateState = .off
+    @Published var summary = SignalSummary()
+    @Published var connectionText: String = ""
+    @Published var device: HIDDeviceDescriptor?
+    @Published var lastMessage: String = ""
+    @Published var flashLit = true
+    @Published var previewStep: String?
+    @Published var previewing: String?
+    /// The state a preview is showing on the bar, if any. The menu-bar dot
+    /// follows it too, so a preview can be checked without watching the keyboard.
+    @Published var previewState: AggregateState?
+    @Published var inputMonitoring: PermissionCenter.Status = .unknown
+    @Published var accessibility: PermissionCenter.Status = .unknown
+    @Published var modelResult: String = ""
+    @Published var bridgeHealth: BridgeHealth = .missing
+    @Published var bridgeStatus: BridgeInstallStatus
+    @Published var installingBridge = false
+    @Published var showInstallSheet = false
+
+    let statusStore = StatusStore(directory: SupportPaths.statusDirectory)
+    let lighting = LightingController()
+    let bridge = BridgeClient()
+    let installer = BridgeInstaller()
+    lazy var modelSwitcher = ModelSwitcher(bridge: bridge)
+
+    private var tickTimer: Timer?
+    private var flashTimer: Timer?
+    private var connectionCounter = 0
+    private var previewTimer: Timer?
+    private var lastPersist = Date.distantPast
+    private var lastBridgeRefresh = Date.distantPast
+    private var lastReassert = Date.distantPast
+
+    init() {
+        preferences = PreferencesStore.load()
+        bridgeStatus = BridgeInstallStatus(
+            staged: false, inProfile: false, online: false, heartbeatVersion: nil,
+            profileDirectory: installer.profileDirectory,
+            pluginURL: installer.stagedPluginURL
+        )
+        lighting.update(preferences: preferences)
+    }
+
+    var language: AppLanguage { preferences.language }
+
+    func tr(_ key: String) -> String {
+        L.tr(key, language: language, systemIsChinese: Locale.current.identifier.hasPrefix("zh"))
+    }
+
+    /// Short line for the menu: online / offline / missing.
+    var bridgeText: String {
+        switch bridgeHealth {
+        case .online: return tr("menu.bridgeOnline")
+        case .stale: return tr("menu.bridgeOffline")
+        case .missing: return tr("menu.bridgeMissing")
+        }
+    }
+
+    var bridgeOnline: Bool { bridgeHealth.isOnline }
+
+    var currentModelText: String {
+        guard let model = bridgeHealth.heartbeat?.current else { return tr("settings.modelUnknown") }
+        return model.displayName
+    }
+
+    func summaryText() -> String {
+        String(format: tr("menu.summary"), summary.total, summary.execution,
+               summary.attention, summary.completion)
+    }
+
+    func start() {
+        try? statusStore.ensureDirectory()
+        bridge.ensureDirectories()
+        bridge.cleanup()
+        refreshPermissions()
+        refreshBridge()
+        refreshConnection()
+        tick()
+        tickTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        flashTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            if self.aggregate.kind != nil {
+                self.flashLit.toggle()
+                _ = self.lighting.apply(self.aggregate, preferences: self.preferences, flashLit: self.flashLit)
+            }
+        }
+    }
+
+    private func tick() {
+        connectionCounter += 1
+        if connectionCounter % 4 == 1 { refreshConnection() }
+        if Date().timeIntervalSince(lastBridgeRefresh) > 2 {
+            lastBridgeRefresh = Date()
+            refreshBridge()
+        }
+
+        // Records written by the bridge are only trusted while Harness is
+        // actually alive. Without that guard a killed Harness could pin an
+        // attention (amber) light for an hour. When the bridge was never
+        // installed, records from `--hook` are still honoured.
+        let trusted = bridgeHealth.isOnline || !bridge.seenEver()
+        let result = trusted
+            ? statusStore.aggregate(preferences: preferences)
+            : (state: AggregateState.off, summary: SignalSummary())
+        if result.state != aggregate || result.summary != summary {
+            aggregate = result.state
+            summary = result.summary
+            _ = lighting.apply(aggregate, preferences: preferences, flashLit: flashLit)
+            lighting.persistLogs()
+        }
+        // The bar can go dark on its own: the keyboard drops custom lighting
+        // after a firmware event (the side key rewrites the wheel mode), and a
+        // 2.4G link that sleeps and wakes comes back with its own effect. The
+        // aggregate state does not change in those cases, so a change-driven
+        // write never happens and the light simply stays off. Re-assert it --
+        // including while idle, which is exactly when nothing else writes.
+        if Date().timeIntervalSince(lastReassert) > 10 {
+            lastReassert = Date()
+            reassertLight()
+        }
+        // Keep a durable trail even when nothing changes, so "the bar did
+        // nothing" can be checked after the fact without opening Diagnostics.
+        if Date().timeIntervalSince(lastPersist) > 30 {
+            lastPersist = Date()
+            lighting.persistLogs()
+        }
+    }
+
+    /// Forces one more write of whatever the bar should be showing, even
+    /// though the state itself has not changed.
+    func reassertLight() {
+        lighting.forceRewrite()
+        _ = lighting.apply(aggregate, preferences: preferences, flashLit: flashLit)
+    }
+
+    /// Reading HID input and raising Harness both need explicit consent.
+    /// Surfacing the state here is the difference between "the key does
+    /// nothing" and "grant this and it will work".
+    func refreshPermissions() {
+        let previous = accessibility
+        inputMonitoring = PermissionCenter.inputMonitoring
+        accessibility = PermissionCenter.accessibility
+        if previous != accessibility {
+            lighting.note("accessibility = \(accessibility.rawValue)")
+            lighting.persistLogs()
+        }
+    }
+
+    var needsPermissions: Bool {
+        !accessibility.isGranted
+    }
+
+    func requestInputMonitoring() {
+        PermissionCenter.requestInputMonitoring()
+        PermissionCenter.openInputMonitoringSettings()
+        refreshPermissions()
+    }
+
+    func requestAccessibility() {
+        PermissionCenter.requestAccessibility()
+        PermissionCenter.openAccessibilitySettings()
+        refreshPermissions()
+    }
+
+    // MARK: - DeepSeek Harness bridge
+
+    func refreshBridge() {
+        bridgeHealth = bridge.health()
+        let install = installer.status(bridge: bridge)
+        if install != bridgeStatus { bridgeStatus = install }
+    }
+
+    func refreshConnection() {
+        let result = lighting.refreshConnection()
+        switch result {
+        case .success(let descriptor):
+            device = descriptor
+            connectionText = tr("menu.connected")
+        case .failure(let error):
+            device = nil
+            switch error {
+            case .ambiguous: connectionText = tr("error.ambiguous")
+            case .unsupportedInterface: connectionText = tr("error.unsupported")
+            case .notFound: connectionText = tr("menu.disconnected")
+            }
+        }
+        lighting.update(preferences: preferences)
+        _ = lighting.apply(aggregate, preferences: preferences, flashLit: flashLit)
+    }
+
+    func savePreferences() {
+        PreferencesStore.save(preferences)
+        lighting.update(preferences: preferences)
+        lighting.forceRewrite()
+        _ = lighting.apply(aggregate, preferences: preferences, flashLit: flashLit)
+    }
+
+    func updateAppearance(_ appearance: SignalAppearance, for kind: SignalKind) {
+        preferences.setAppearance(appearance, for: kind)
+        savePreferences()
+    }
+
+    func updateIdle(_ appearance: SignalAppearance) {
+        preferences.idle = appearance
+        savePreferences()
+    }
+
+    func setModelSwitch(_ enabled: Bool) {
+        preferences.modelSwitchEnabled = enabled
+        savePreferences()
+    }
+
+    func setWheelAction(_ action: WheelAction) {
+        preferences.wheelAction = action
+        savePreferences()
+    }
+
+    /// One notch of the configured gesture, used by the menu test item.
+    func stepWheelNow() {
+        modelSwitcher.step(1, field: preferences.wheelAction.rawValue)
+    }
+
+    func presentInstallSheet() {
+        showInstallSheet = true
+    }
+
+    func revealPlugin() {
+        installer.stageAndReveal()
+    }
+
+    func openHarness() {
+        HarnessApp.activate { [weak self] message in
+            self?.lighting.note(message)
+        }
+    }
+
+    /// Stages the plugin into a stable folder and reveals it, then raises
+    /// DeepSeek Harness. The remaining step — Plugins → Add plugin — has to
+    /// happen inside Harness; its CLI refuses to manage the desktop profile
+    /// while the Electron app owns it.
+    func installBridge() {
+        guard !installingBridge else { return }
+        installingBridge = true
+        lastMessage = ""
+        if let url = installer.stageAndReveal() {
+            lighting.note("bridge staged: \(url.path)")
+            lighting.persistLogs()
+            lastMessage = tr("settings.bridgeInstructions")
+        } else {
+            lastMessage = tr("error.bridge").replacingOccurrences(of: "%@", with: "HarnessLightBridge")
+        }
+        installingBridge = false
+        openHarness()
+        refreshBridge()
+    }
+
+    // MARK: - Preview
+
+    /// Shows one state on the bar for a few seconds so a look can be checked
+    /// without waiting for it to happen. `nil` previews idle.
+    func preview(_ kind: SignalKind?) {
+        previewTimer?.invalidate()
+        let state: AggregateState = kind.map { .signal($0, preferences.appearance(for: $0)) } ?? .off
+        lighting.preview(state)
+        previewState = state
+        previewing = kind.map(title(for:)) ?? tr("settings.idle")
+        previewTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { [weak self] _ in
+            self?.stopPreviewOverride()
+        }
+    }
+
+    func stopPreviewOverride() {
+        previewTimer?.invalidate()
+        previewTimer = nil
+        previewing = nil
+        previewState = nil
+        lighting.clearPreview()
+    }
+
+    private func title(for kind: SignalKind) -> String {
+        switch kind {
+        case .execution: return tr("settings.execution")
+        case .attention: return tr("settings.attention")
+        case .completion: return tr("settings.completion")
+        }
+    }
+
+    func setDemo(_ enabled: Bool) {
+        preferences.demoMode = enabled
+        savePreferences()
+    }
+
+    func markVerified() {
+        guard let device else { return }
+        lighting.markVisuallyVerified(device.id, in: &preferences)
+        savePreferences()
+        lastMessage = tr("settings.verified")
+    }
+
+    /// Cycles the three configured signals on the physical bar, then restores
+    /// the live aggregate state. Returns a callback used by the UI sheet.
+    func startPreviewFlow() {
+        NotificationCenter.default.post(name: .openPreview, object: nil)
+    }
+
+    func runPreview(onStep: @escaping (String) -> Void, onDone: @escaping () -> Void) {
+        let steps: [(SignalKind, String)] = [
+            (.execution, tr("settings.execution")),
+            (.attention, tr("settings.attention")),
+            (.completion, tr("settings.completion")),
+        ]
+        var index = 0
+        previewTimer?.invalidate()
+        func advance() {
+            guard index < steps.count else {
+                previewStep = nil
+                previewTimer?.invalidate()
+                previewTimer = nil
+                lighting.clearPreview()
+                onDone()
+                return
+            }
+            let (kind, label) = steps[index]
+            previewStep = label
+            onStep(label)
+            lighting.preview(.signal(kind, preferences.appearance(for: kind)))
+            index += 1
+        }
+        advance()
+        previewTimer = Timer.scheduledTimer(withTimeInterval: 2.4, repeats: true) { _ in
+            advance()
+        }
+    }
+
+    func stopPreview() {
+        previewTimer?.invalidate()
+        previewTimer = nil
+        previewStep = nil
+        previewing = nil
+        lighting.clearPreview()
+    }
+
+    func diagnosticsText() -> String {
+        DiagnosticsReport.text(
+            preferences: preferences,
+            device: device,
+            discoveredDevices: lighting.discoveredDevices,
+            bridge: BridgeDiagnostics(
+                health: bridgeHealth,
+                installedInProfile: bridgeStatus.inProfile,
+                stagedPlugin: bridgeStatus.staged,
+                profileDirectory: bridgeStatus.profileDirectory,
+                stagedPluginURL: bridgeStatus.pluginURL,
+                currentModel: bridgeHealth.heartbeat?.current.map { "\($0.name) (\($0.provider)/\($0.model))" },
+                harnessRunning: HarnessApp.isRunning
+            ),
+            logs: lighting.logs(),
+            summary: summary
+        )
+    }
+
+    func quit() {
+        stopPreview()
+        modelSwitcher.cancel()
+        tickTimer?.invalidate()
+        tickTimer = nil
+        flashTimer?.invalidate()
+        flashTimer = nil
+        // shutdown() writes the off frame synchronously but never performs a
+        // device read, so termination cannot be blocked by a silent keyboard.
+        lighting.shutdown()
+        PreferencesStore.save(preferences)
+        NSApp.terminate(nil)
+    }
+}

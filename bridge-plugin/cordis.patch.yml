@@ -1,0 +1,5 @@
+# Harness Light bridge: one Host row, no configuration. The plugin finds the
+# menu-bar app through ~/Library/Application Support/HarnessLight by itself.
+- insert:
+    - id: harness-light-bridge
+      name: harness-light-bridge

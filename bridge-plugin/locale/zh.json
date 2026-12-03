@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Harness Light 桥接",
+    "description": "把会话状态（执行中 / 需要回应 / 刚完成）写给 Harness Light 菜单栏应用，并接收它的模型切换命令，让迈从 G87 V3 的滚轮直接切换 DeepSeek Harness 模型。",
+    "detail": "docs/DETAIL.md"
+  }
+}
