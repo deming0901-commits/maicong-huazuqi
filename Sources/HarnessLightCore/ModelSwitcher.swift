@@ -22,12 +22,13 @@ public final class ModelSwitcher {
     public var onResult: ((String) -> Void)?
     public var onLog: ((String) -> Void)?
 
-    /// One complete wheel slide = one level. A slide's notches arrive as a
-    /// burst; stepping each one overshoots several rungs for a single flick.
-    /// Any notch within this window is treated as the same slide, so the
-    /// ladder moves once per gesture. A deliberate pause starts a new slide.
-    private let gestureGap: TimeInterval = 0.18
-    private var lastGestureAt = Date.distantPast
+    /// A whole slide is one level: notches accumulate while the wheel keeps
+    /// turning and only the direction is committed when it stops. A pause
+    /// starts the next slide.
+    private let gestureSettle: TimeInterval = 0.22
+    private var pendingDelta = 0
+    private var pendingField = "reasoning"
+    private var gestureWorkItem: DispatchWorkItem?
 
     private let queue = DispatchQueue(label: "harness-light.model-switcher", qos: .userInitiated)
     private let bridge: BridgeClient
@@ -48,31 +49,39 @@ public final class ModelSwitcher {
         guard delta != 0 else { return }
         queue.async { [weak self] in
             guard let self else { return }
-            let now = Date()
-            if now.timeIntervalSince(self.lastGestureAt) < self.gestureGap {
-                // Same continuous slide: keep the window alive, do not step.
-                self.lastGestureAt = now
-                return
-            }
-            self.lastGestureAt = now
-            self.queuedDelta = delta
-            self.queuedField = field
-            self.flush()
+            self.pendingDelta += delta
+            self.pendingField = field
+            self.gestureWorkItem?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.commitGesture() }
+            self.gestureWorkItem = work
+            self.queue.asyncAfter(deadline: .now() + self.gestureSettle, execute: work)
         }
     }
 
-    /// Drops a pending burst, e.g. on quit.
+    /// Drops a pending gesture, e.g. on quit.
     public func cancel() {
         queue.async { [weak self] in
             guard let self else { return }
-            self.flushWorkItem?.cancel()
-            self.flushWorkItem = nil
+            self.gestureWorkItem?.cancel()
+            self.gestureWorkItem = nil
+            self.pendingDelta = 0
             self.queuedDelta = 0
         }
     }
 
+    /// Commits a finished slide as exactly one level, in its direction. A
+    /// 20-notch flick and a 2-notch nudge both move one rung.
+    private func commitGesture() {
+        let delta = pendingDelta
+        pendingDelta = 0
+        guard delta != 0 else { return }
+        queuedDelta = delta > 0 ? 1 : -1
+        queuedField = pendingField
+        flush()
+    }
+
     private func flush() {
-        var delta = queuedDelta
+        let delta = queuedDelta
         let field = queuedField
         queuedDelta = 0
         guard delta != 0 else { return }

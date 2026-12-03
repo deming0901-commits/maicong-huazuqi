@@ -692,6 +692,43 @@ export function apply(ctx, config = {}) {
     }
   }
 
+  /**
+   * Reads the signed-in account's wallet balances. Numbers stay strings on
+   * the wire so no precision is lost before the app formats them.
+   */
+  async function handleBalance() {
+    const service = svc('deepseekAccount')
+    if (typeof service?.getBalance !== 'function') {
+      return { ok: false, error: '账号服务不可用' }
+    }
+    const client = {
+      version: '0.2.2-rc.5',
+      locale: 'zh-Hans',
+      timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60,
+    }
+    let result
+    try {
+      result = await service.getBalance(client)
+    } catch (error) {
+      return { ok: false, error: `余额查询失败：${error?.message ?? error}` }
+    }
+    if (result == null) return { ok: false, error: '未登录 DeepSeek 账号' }
+    if (result.status === 'failed') return { ok: false, error: '余额查询失败' }
+    if (result.status !== 'ready') return { ok: false, error: `余额不可用（${result.status}）` }
+    const wallets = [...(result.value ?? []), ...(result.bonusWallets ?? [])]
+      .filter(wallet => wallet && wallet.balance !== undefined)
+    if (wallets.length === 0) return { ok: false, error: '没有可用的余额信息' }
+    const cny = wallets.filter(wallet => wallet.currency === 'CNY')
+    const chosen = cny.length > 0 ? cny : wallets
+    const total = chosen.reduce((sum, wallet) => sum + Number(wallet.balance ?? 0), 0)
+    return {
+      ok: true,
+      balance: Number.isFinite(total) ? total : 0,
+      currency: chosen[0]?.currency ?? 'CNY',
+      wallets: chosen.map(wallet => ({ balance: String(wallet.balance), currency: wallet.currency })),
+    }
+  }
+
   async function diagnose() {
     const agents = liveAgents().map(describeAgent)
     const picked = pickAgent()
@@ -754,6 +791,8 @@ export function apply(ctx, config = {}) {
       try {
         if (command?.cmd === 'step') {
           result = await handleStep(Number(command.delta ?? 0), command.field ?? 'reasoning', command.sessionId)
+        } else if (command?.cmd === 'balance') {
+          result = await handleBalance()
         } else if (command?.cmd === 'diagnose') {
           result = await diagnose()
         } else if (command?.cmd === 'refresh') {

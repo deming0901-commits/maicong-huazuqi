@@ -65,12 +65,25 @@ public enum DSHSingleton {
 
     /// Removes the singleton files when their owner is gone (or when no
     /// Harness process exists at all). Never touches a live instance.
-    public static func cleanStaleLock(force: Bool = false) {
+    ///
+    /// Returns whether anything was removed, so the caller can log it. A ghost
+    /// Electron process can leave a dangling symlink behind: `fileExists` lies
+    /// about those, so the symlink itself has to be checked too.
+    @discardableResult
+    public static func cleanStaleLock(force: Bool = false) -> Bool {
         if !force {
-            guard let pid = ownerPID(), !isAlive(pid) || pid == 0 else { return }
+            // Any live process anywhere in the bundle means the lock is not
+            // stale, even if the symlink owner looks dead.
+            guard harnessProcesses().isEmpty else { return false }
+            if let pid = ownerPID(), isAlive(pid) { return false }
         }
-        try? FileManager.default.removeItem(at: lockURL)
-        try? FileManager.default.removeItem(at: socketURL)
-        try? FileManager.default.removeItem(at: cookieURL)
+        var removed = false
+        for url in [lockURL, socketURL, cookieURL] {
+            let exists = (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) != nil
+                || FileManager.default.fileExists(atPath: url.path)
+            guard exists else { continue }
+            if (try? FileManager.default.removeItem(at: url)) != nil { removed = true }
+        }
+        return removed
     }
 }

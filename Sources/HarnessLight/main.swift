@@ -168,6 +168,18 @@ if let flag = CommandLine.arguments.firstIndex(of: "--wheel-burst"),
     exit(0)
 }
 
+if CommandLine.arguments.contains("--balance") {
+    let client = BridgeClient()
+    switch client.sendBalance() {
+    case .success(let response):
+        let amount = response.balance.map { String(format: "%.2f", $0) } ?? "?"
+        print("balance: \(amount) \(response.currency ?? "")")
+    case .failure(let error):
+        print("balance failed: \(error.localizedDescription)")
+    }
+    exit(0)
+}
+
 if let flag = CommandLine.arguments.firstIndex(of: "--model-step"),
    flag + 1 < CommandLine.arguments.count,
    let delta = Int(CommandLine.arguments[flag + 1]) {
@@ -213,25 +225,41 @@ if CommandLine.arguments.contains("--ax-probe") {
     exit(0)
 }
 
-if let flag = CommandLine.arguments.firstIndex(of: "--launch-test"),
-   flag + 1 < CommandLine.arguments.count {
-    let id = CommandLine.arguments[flag + 1]
-    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else {
-        print("no url for \(id)")
-        exit(1)
-    }
-    print("url: \(url.path)")
-    let configuration = NSWorkspace.OpenConfiguration()
-    configuration.activates = true
-    configuration.createsNewApplicationInstance = false
-    NSWorkspace.shared.openApplication(at: url, configuration: configuration) { app, error in
-        print("launched pid=\(app?.processIdentifier ?? -1) error=\(error?.localizedDescription ?? "none")")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            print("frontmost: \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
-            exit(0)
+if let flag = CommandLine.arguments.firstIndex(of: "--launch-test") {
+    let next = flag + 1 < CommandLine.arguments.count ? CommandLine.arguments[flag + 1] : nil
+    if let id = next, !id.hasPrefix("-") {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else {
+            print("no url for \(id)")
+            exit(1)
         }
+        print("url: \(url.path)")
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        configuration.createsNewApplicationInstance = false
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { app, error in
+            print("launched pid=\(app?.processIdentifier ?? -1) error=\(error?.localizedDescription ?? "none")")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                print("frontmost: \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
+                exit(0)
+            }
+        }
+        RunLoop.main.run()
     }
-    RunLoop.main.run()
+
+    // No bundle id: trace our own cold start exactly as the side key runs it.
+    // `killall "DeepSeek Harness"` first; the log shows whether a process
+    // appeared, how long it lived, and what each launch channel did.
+    let start = Date()
+    func stamp() -> String { String(format: "%6.2fs", Date().timeIntervalSince(start)) }
+    print("[\(stamp())] processes: \(HarnessApp.processes().map { $0.pid })")
+    print("[\(stamp())] url: \(HarnessApp.applicationURL()?.path ?? "nil")")
+    HarnessApp.launch { message in
+        print("[\(stamp())] \(message)")
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(20))
+    print("[\(stamp())] processes: \(HarnessApp.processes().map { $0.pid })")
+    print("[\(stamp())] frontmost: \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
+    exit(0)
 }
 
 if CommandLine.arguments.contains("--ax-minimize") {

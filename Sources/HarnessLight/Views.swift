@@ -365,6 +365,37 @@ struct SettingsView: View {
                 Text(state.tr("settings.modelSwitchHint")).font(.caption).foregroundColor(.secondary)
                 Text(state.tr("settings.hotkeyHint")).font(.caption2).foregroundColor(.secondary)
 
+                Divider().padding(.vertical, 2)
+                Text(state.tr("settings.balanceTitle")).font(.subheadline).fontWeight(.medium)
+                Toggle(state.tr("settings.balanceEnable"), isOn: Binding(
+                    get: { state.preferences.balanceAlertEnabled },
+                    set: { state.setBalanceAlertEnabled($0) }
+                ))
+                HStack(spacing: 6) {
+                    Text(state.tr("settings.balanceThreshold"))
+                    TextField("8.8", value: Binding(
+                        get: { state.preferences.balanceThreshold },
+                        set: { state.setBalanceThreshold($0) }
+                    ), format: .number)
+                    .frame(width: 72)
+                    .textFieldStyle(.roundedBorder)
+                    Text(state.tr("settings.balanceUnit"))
+                    Spacer()
+                    Text(state.balanceText)
+                        .font(.system(.body, design: .monospaced))
+                        .foregroundColor(state.balanceAlertActive ? .red : .secondary)
+                    Button(state.tr("settings.balanceRefresh")) {
+                        state.refreshBalance(force: true)
+                    }
+                    Button("测试") { state.previewBalanceAlert() }
+                }
+                .disabled(!state.preferences.balanceAlertEnabled)
+                if state.balanceAlertActive {
+                    Text(state.tr("settings.balanceAlert"))
+                        .font(.caption).foregroundColor(.red)
+                }
+                Text(state.tr("settings.balanceHint")).font(.caption2).foregroundColor(.secondary)
+
                 HStack {
                     Button(state.tr("settings.installBridge")) { state.presentInstallSheet() }
                     Button(state.tr("settings.revealBridge")) { state.revealPlugin() }

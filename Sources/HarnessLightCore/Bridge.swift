@@ -205,13 +205,17 @@ public struct BridgeResponse: Codable, Equatable, Sendable {
     public var index: Int?
     public var count: Int?
     public var error: String?
+    /// Balance replies: total wallet amount and its currency.
+    public var balance: Double?
+    public var currency: String?
     public var at: TimeInterval
 
     public init(
         id: String, ok: Bool, provider: String? = nil, model: String? = nil,
         name: String? = nil, field: String? = nil, effort: String? = nil,
         effortName: String? = nil, index: Int? = nil, count: Int? = nil,
-        error: String? = nil, at: TimeInterval
+        error: String? = nil, balance: Double? = nil, currency: String? = nil,
+        at: TimeInterval
     ) {
         self.id = id
         self.ok = ok
@@ -224,6 +228,8 @@ public struct BridgeResponse: Codable, Equatable, Sendable {
         self.index = index
         self.count = count
         self.error = error
+        self.balance = balance
+        self.currency = currency
         self.at = at
     }
 
@@ -309,6 +315,17 @@ public final class BridgeClient {
         return age <= staleAfter ? .online(heartbeat) : .stale(age: age)
     }
 
+    /// Asks the bridge for the signed-in account's wallet balance.
+    public func sendBalance(
+        timeout: TimeInterval = 10.0,
+        now: Date = Date()
+    ) -> Result<BridgeResponse, BridgeError> {
+        exchange(
+            BridgeCommand(id: UUID().uuidString, cmd: "balance", at: now.timeIntervalSince1970),
+            timeout: timeout
+        )
+    }
+
     /// Drops a request file and removes the response once it has been read.
     public func sendStep(
         delta: Int,
@@ -317,12 +334,19 @@ public final class BridgeClient {
         timeout: TimeInterval = 3.0,
         now: Date = Date()
     ) -> Result<BridgeResponse, BridgeError> {
-        ensureDirectories()
-        let id = UUID().uuidString
-        let command = BridgeCommand(
-            id: id, cmd: "step", delta: delta, field: field, sessionId: sessionId,
-            at: now.timeIntervalSince1970
+        exchange(
+            BridgeCommand(
+                id: UUID().uuidString, cmd: "step", delta: delta, field: field,
+                sessionId: sessionId, at: now.timeIntervalSince1970
+            ),
+            timeout: timeout
         )
+    }
+
+    /// Writes one command and waits for its response file.
+    private func exchange(_ command: BridgeCommand, timeout: TimeInterval) -> Result<BridgeResponse, BridgeError> {
+        ensureDirectories()
+        let id = command.id
         let target = commandsDirectory.appendingPathComponent("cmd-\(id).json")
         do {
             let data = try encoder.encode(command)

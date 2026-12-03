@@ -73,6 +73,9 @@ public final class LightingController {
     /// A state forced from the settings window for a few seconds, so the user
     /// can check a look without waiting for the real signal.
     private var previewTarget: AggregateState?
+    /// A persistent overlay (balance too low). Unlike the preview it stays
+    /// until explicitly cleared, and it outranks every other target.
+    private var alertTarget: AggregateState?
 
     private static let animationInterval: TimeInterval = 0.05   // 20 fps
 
@@ -294,7 +297,7 @@ public final class LightingController {
     private func tickAnimation() {
         guard transport != nil else { return }
         let elapsed = Date().timeIntervalSince(animationStart)
-        let target = previewTarget ?? animatorTarget
+        let target = alertTarget ?? previewTarget ?? animatorTarget
         writeAnimationFrame(target.appearanceOrOff(preferences: activePreferences, at: elapsed))
     }
 
@@ -312,6 +315,20 @@ public final class LightingController {
         animationStart = Date()
         lastState = .off
         startAnimatorIfNeeded()
+    }
+
+    /// Shows (or clears) a persistent alert such as "balance too low". The
+    /// overlay wins over previews and the live aggregate until cleared.
+    public func setAlert(_ state: AggregateState?) {
+        alertTarget = state
+        animationStart = Date()
+        lastState = .off
+        startAnimatorIfNeeded()
+        if let state {
+            log("balance alert -> \(description(state.appearanceOrOff(preferences: activePreferences)))")
+        } else {
+            log("balance alert cleared")
+        }
     }
 
     public var isPreviewing: Bool { previewTarget != nil }

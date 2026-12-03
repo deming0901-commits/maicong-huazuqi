@@ -22,6 +22,11 @@ final class AppState: ObservableObject {
     @Published var bridgeStatus: BridgeInstallStatus
     @Published var installingBridge = false
     @Published var showInstallSheet = false
+    @Published var balance: Double?
+    @Published var balanceCurrency = "CNY"
+    @Published var balanceError: String?
+    @Published var balanceAlertActive = false
+    @Published var balanceUpdatedAt: Date?
 
     let statusStore = StatusStore(directory: SupportPaths.statusDirectory)
     let lighting = LightingController()
@@ -36,6 +41,12 @@ final class AppState: ObservableObject {
     private var lastPersist = Date.distantPast
     private var lastBridgeRefresh = Date.distantPast
     private var lastReassert = Date.distantPast
+    private var lastBalanceCheck = Date.distantPast
+
+    /// Pure red, kept near full brightness: a dim red LED looks rose-gold.
+    static var balanceAlertAppearance: SignalAppearance { BalanceAlertLook.appearance }
+    private var balanceCheckInFlight = false
+    private var loggedBalanceError = false
 
     init() {
         preferences = PreferencesStore.load()
@@ -81,6 +92,7 @@ final class AppState: ObservableObject {
         refreshPermissions()
         refreshBridge()
         refreshConnection()
+        refreshBalance(force: true)
         tick()
         tickTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             self?.tick()
@@ -126,12 +138,138 @@ final class AppState: ObservableObject {
             lastReassert = Date()
             reassertLight()
         }
+        // Balance is remote and slowly changing; once a minute is plenty and
+        // keeps the plugin's account call off the hot path.
+        if preferences.balanceAlertEnabled,
+           bridgeHealth.isOnline,
+           Date().timeIntervalSince(lastBalanceCheck) > 60 {
+            lastBalanceCheck = Date()
+            refreshBalance()
+        }
         // Keep a durable trail even when nothing changes, so "the bar did
         // nothing" can be checked after the fact without opening Diagnostics.
         if Date().timeIntervalSince(lastPersist) > 30 {
             lastPersist = Date()
             lighting.persistLogs()
         }
+    }
+
+    // MARK: - Balance alert
+
+    /// Reads the signed-in account balance through the bridge plugin.
+    func refreshBalance(force: Bool = false) {
+        guard preferences.balanceAlertEnabled else {
+            clearBalanceAlert()
+            return
+        }
+        guard bridgeHealth.isOnline else {
+            if force { balanceError = tr("settings.balanceBridgeOffline") }
+            return
+        }
+        guard !balanceCheckInFlight else { return }
+        balanceCheckInFlight = true
+        let client = bridge
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = client.sendBalance()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.balanceCheckInFlight = false
+                self.lastBalanceCheck = Date()
+                self.applyBalance(result)
+            }
+        }
+    }
+
+    private func applyBalance(_ result: Result<BridgeResponse, BridgeError>) {
+        switch result {
+        case .success(let response):
+            if let amount = response.balance {
+                balance = amount
+                balanceCurrency = response.currency ?? "CNY"
+                balanceError = nil
+                balanceUpdatedAt = Date()
+                loggedBalanceError = false
+                evaluateBalanceAlert()
+            } else {
+                balanceError = response.error ?? tr("settings.balanceUnknown")
+                handleBalanceError()
+            }
+        case .failure(let error):
+            balanceError = error.localizedDescription
+            handleBalanceError()
+        }
+    }
+
+    private func handleBalanceError() {
+        // Signed out or unavailable: no balance to judge, drop the alert.
+        // A transient network error keeps the last known state.
+        if let error = balanceError, error.contains("登录") {
+            balance = nil
+            clearBalanceAlert()
+        }
+        if !loggedBalanceError {
+            loggedBalanceError = true
+            lighting.note("balance check failed: \(balanceError ?? "?")")
+        }
+    }
+
+    private func evaluateBalanceAlert() {
+        guard preferences.balanceAlertEnabled, let balance else {
+            clearBalanceAlert()
+            return
+        }
+        let shouldAlert = balance < preferences.balanceThreshold
+        guard shouldAlert != balanceAlertActive else { return }
+        balanceAlertActive = shouldAlert
+        if shouldAlert {
+            lighting.setAlert(.signal(.attention, Self.balanceAlertAppearance))
+            lighting.note(String(format: "balance ¥%.2f < ¥%.2f -> red breathing", balance, preferences.balanceThreshold))
+        } else {
+            lighting.setAlert(nil)
+            lighting.note(String(format: "balance ¥%.2f >= ¥%.2f -> alert cleared", balance, preferences.balanceThreshold))
+        }
+        lighting.persistLogs()
+    }
+
+    /// Shows the red breathing bar for a few seconds so the look can be
+    /// checked without waiting for a real low balance.
+    func previewBalanceAlert() {
+        lighting.setAlert(.signal(.attention, Self.balanceAlertAppearance))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            guard let self, !self.balanceAlertActive else { return }
+            self.lighting.setAlert(nil)
+        }
+    }
+
+    private func clearBalanceAlert() {
+        guard balanceAlertActive else { return }
+        balanceAlertActive = false
+        lighting.setAlert(nil)
+        lighting.persistLogs()
+    }
+
+    func setBalanceAlertEnabled(_ enabled: Bool) {
+        preferences.balanceAlertEnabled = enabled
+        savePreferences()
+        if enabled {
+            refreshBalance(force: true)
+        } else {
+            clearBalanceAlert()
+        }
+    }
+
+    func setBalanceThreshold(_ threshold: Double) {
+        preferences.balanceThreshold = min(1_000_000, max(0, threshold))
+        savePreferences()
+        evaluateBalanceAlert()
+    }
+
+    /// "¥12.34" / "查询中…" / the last error.
+    var balanceText: String {
+        if let balance {
+            return String(format: "¥%.2f", balance)
+        }
+        return balanceError ?? tr("settings.balanceUnknown")
     }
 
     /// Forces one more write of whatever the bar should be showing, even

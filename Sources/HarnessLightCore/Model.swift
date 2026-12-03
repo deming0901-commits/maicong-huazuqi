@@ -96,6 +96,9 @@ public struct SignalAppearance: Codable, Equatable, Sendable {
     /// Firmware effects only: use the keyboard's random palette instead of the
     /// custom colour below.
     public var randomPalette: Bool
+    /// Alert looks keep a high brightness floor: a dimmed red LED turns
+    /// rose-gold, which is not what "low balance" should look like.
+    public var alert: Bool
 
     public init(
         enabled: Bool = true,
@@ -106,7 +109,8 @@ public struct SignalAppearance: Codable, Equatable, Sendable {
         effect: SignalEffect = .solid,
         speed: Int = 4,
         direction: Int = 1,
-        randomPalette: Bool = false
+        randomPalette: Bool = false,
+        alert: Bool = false
     ) {
         self.enabled = enabled
         self.color = color
@@ -117,11 +121,12 @@ public struct SignalAppearance: Codable, Equatable, Sendable {
         self.speed = min(9, max(1, speed))
         self.direction = min(1, max(0, direction))
         self.randomPalette = randomPalette
+        self.alert = alert
     }
 
     private enum CodingKeys: String, CodingKey {
         case enabled, color, brightness, pattern, displaySeconds
-        case effect, speed, direction, randomPalette
+        case effect, speed, direction, randomPalette, alert
     }
 
     public init(from decoder: any Decoder) throws {
@@ -137,6 +142,7 @@ public struct SignalAppearance: Codable, Equatable, Sendable {
         speed = min(9, max(1, try c.decodeIfPresent(Int.self, forKey: .speed) ?? 4))
         direction = min(1, max(0, try c.decodeIfPresent(Int.self, forKey: .direction) ?? 1))
         randomPalette = try c.decodeIfPresent(Bool.self, forKey: .randomPalette) ?? false
+        alert = try c.decodeIfPresent(Bool.self, forKey: .alert) ?? false
     }
 }
 
@@ -189,6 +195,19 @@ extension SignalAppearance {
         return (sin(elapsed / period * 2 * .pi) + 1) / 2
     }
 
+    /// Breathing that never dims into a muddy mid-tone. The bar is one colour
+    /// for the whole band, and a dimmed pure red reads as rose gold/brown, so
+    /// an alert keeps its floor high and settles at full brightness.
+    public func alertBreatheWave(at elapsed: TimeInterval) -> Double {
+        // Slow, deep and unmistakable: ~1.6 s up, 1.6 s down. A slow pulse in
+        // peripheral vision reads as "breathing"; a fast shallow shimmer does
+        // not. The colour stays pure red, so darkening it does not shift the
+        // hue towards rose gold.
+        let period = max(1.6, 3.2 - Double(speed) * 0.18)
+        let t = (sin(elapsed / period * 2 * .pi - .pi / 2) + 1) / 2
+        return t
+    }
+
     /// Firmware effects that paint their own palette instead of `color`.
     public var usesRandomPalette: Bool {
         effect.isFirmwareDriven && randomPalette
@@ -227,8 +246,11 @@ extension SignalAppearance {
             )
 
         case .breathe:
-            let wave = breatheWave(at: elapsed)
-            let level = max(6, Int(Double(brightness) * (0.18 + 0.82 * wave)))
+            let wave = alert ? alertBreatheWave(at: elapsed) : breatheWave(at: elapsed)
+            // Alerts swing much wider than ordinary looks: a shallow pulse is
+            // easy to miss when the keyboard is not being looked at.
+            let floor = alert ? 0.26 : 0.18
+            let level = max(6, Int(Double(brightness) * (floor + (1 - floor) * wave)))
             return LightBarState(
                 on: true, color: color, brightness: level, pattern: .steady,
                 effectMode: QHW.stillEffectMode, speed: 0, direction: 0,
@@ -312,6 +334,11 @@ public struct Preferences: Codable, Equatable, Sendable {
     /// Relaunch DeepSeek Harness hidden after the user quits it, so the side
     /// key always has a warm window to show (instant summon).
     public var keepHarnessWarm: Bool
+    /// Watch the signed-in account balance and show a red breathing bar while
+    /// it is below `balanceThreshold`.
+    public var balanceAlertEnabled: Bool
+    /// Threshold in the wallet currency (CNY). Defaults to 8.8 for testing.
+    public var balanceThreshold: Double
     /// Bumped when the looks change shape. 0 = a profile written before effects
     /// existed, where every state could only be a steady colour.
     public var schemaVersion: Int
@@ -349,6 +376,8 @@ public struct Preferences: Codable, Equatable, Sendable {
         modelSwitchEnabled = true
         wheelAction = .reasoning
         keepHarnessWarm = true
+        balanceAlertEnabled = true
+        balanceThreshold = 8.8
         schemaVersion = Preferences.currentSchemaVersion
     }
 
@@ -363,6 +392,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case signals, idle, style, language, launchAtLogin, protocolMode
         case lightingOpcode, qhwFlags, demoMode, verifiedDeviceIDs, modelSwitchEnabled, wheelAction, keepHarnessWarm
+        case balanceAlertEnabled, balanceThreshold
         case schemaVersion
     }
 
@@ -382,6 +412,8 @@ public struct Preferences: Codable, Equatable, Sendable {
         modelSwitchEnabled = try c.decodeIfPresent(Bool.self, forKey: .modelSwitchEnabled) ?? true
         wheelAction = try c.decodeIfPresent(WheelAction.self, forKey: .wheelAction) ?? .reasoning
         keepHarnessWarm = try c.decodeIfPresent(Bool.self, forKey: .keepHarnessWarm) ?? true
+        balanceAlertEnabled = try c.decodeIfPresent(Bool.self, forKey: .balanceAlertEnabled) ?? true
+        balanceThreshold = min(1_000_000, max(0, try c.decodeIfPresent(Double.self, forKey: .balanceThreshold) ?? 8.8))
         schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 0
 
         // Fill in anything an older profile lacks.
@@ -497,6 +529,16 @@ public enum L {
             "settings.wheelReasoning": "推理等级", "settings.wheelModel": "模型",
             "settings.modelSwitchHint": "仅在 DeepSeek Harness 位于前台时生效；一格一级（推理等级含智能体团队协作，或按设置切模型）。",
             "settings.hotkeyHint": "无线模式下可用 ⌃⌥⇧D 唤起 DeepSeek Harness；侧键需要 USB 有线连接。",
+            "settings.balanceTitle": "余额不足提醒",
+            "settings.balanceEnable": "余额低于阈值时，灯条亮红色呼吸灯",
+            "settings.balanceThreshold": "阈值",
+            "settings.balanceUnit": "元",
+            "settings.balanceHint": "通过 DSH 桥接读取账号钱包余额（充值 + 赠送），每分钟检查一次。",
+            "settings.balanceRefresh": "查询余额",
+            "settings.balanceUnknown": "尚未查询",
+            "settings.balanceBridgeOffline": "DSH 桥接离线，无法查询余额",
+            "settings.balanceAlert": "余额不足，灯条红色呼吸中",
+
             "settings.keepWarm": "退出后在后台保持 DSH（侧键秒开）",
             "settings.keepWarmHint": "DSH 退出后会自动以隐藏窗口重新启动，占一点内存，但侧键/快捷键可瞬间打开。关闭则完全交给系统冷启动。",
             "menu.stepReasoning": "切换推理等级（测试）", "menu.stepModel": "切换模型（测试）",
@@ -556,6 +598,16 @@ public enum L {
             "settings.wheelReasoning": "Reasoning effort", "settings.wheelModel": "Model",
             "settings.modelSwitchHint": "Only while DeepSeek Harness is frontmost; one notch = one level (reasoning levels + Agent Teams, or models when selected).",
             "settings.hotkeyHint": "On 2.4G, press ⌃⌥⇧D to summon DeepSeek Harness; the side key needs the USB cable.",
+            "settings.balanceTitle": "Low balance alert",
+            "settings.balanceEnable": "Show a red breathing bar when the balance is below the threshold",
+            "settings.balanceThreshold": "Threshold",
+            "settings.balanceUnit": "CNY",
+            "settings.balanceHint": "Reads the wallet balance (recharge + bonus) through the DSH bridge once a minute.",
+            "settings.balanceRefresh": "Check balance",
+            "settings.balanceUnknown": "Not checked yet",
+            "settings.balanceBridgeOffline": "DSH bridge is offline; cannot check the balance",
+            "settings.balanceAlert": "Balance is low; the bar is breathing red",
+
             "settings.keepWarm": "Keep DSH in the background after quit (instant side key)",
             "settings.keepWarmHint": "After DSH quits it is relaunched with a hidden window, using a little memory so the side key opens it instantly. Turn off to let the system cold-start it.",
             "menu.stepReasoning": "Step reasoning effort (test)", "menu.stepModel": "Step model (test)",
@@ -595,3 +647,27 @@ public enum L {
         return table[resolved]?[key] ?? table["en"]?[key] ?? key
     }
 }
+
+#if DEBUG || true
+/// Pure computation helper used by SelfTest and ad-hoc checks to assert the
+/// balance alert stays red instead of dimming into rose gold.
+public enum BalanceAlertLook {
+    public static let appearance = SignalAppearance(
+        color: SignalColor(red: 255, green: 0, blue: 0),
+        brightness: 100, pattern: .steady, effect: .breathe, speed: 5,
+        alert: true
+    )
+
+    /// Brightness range the alert breathes through over one full period.
+    public static func brightnessRange(over seconds: Double = 3.2, samples: Int = 400) -> (min: Int, max: Int) {
+        var low = 100
+        var high = 0
+        for index in 0...samples {
+            let level = appearance.barState(at: seconds * Double(index) / Double(samples)).brightness
+            low = min(low, level)
+            high = max(high, level)
+        }
+        return (low, high)
+    }
+}
+#endif

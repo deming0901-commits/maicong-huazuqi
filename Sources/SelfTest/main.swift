@@ -231,6 +231,54 @@ check(VendorEvent.sideKeyButtonPressed(in: wiredSideKey), "wired side key press 
 wiredSideKey[9] = 0x00
 check(!VendorEvent.sideKeyButtonPressed(in: wiredSideKey), "wired side key release ignored")
 
+// Balance alert: the bar must stay strongly red rather than dimming into the
+// rose-gold mid-tones a breathing LED produces at low brightness.
+let alertRange = BalanceAlertLook.brightnessRange()
+check(BalanceAlertLook.appearance.color.hex == "#FF0000", "balance alert uses pure red")
+check(alertRange.min >= 24 && alertRange.min <= 32, "balance alert dips to ~1/4 brightness for a visible pulse (got \(alertRange.min))")
+check(alertRange.max >= 99, "balance alert reaches full brightness (got \(alertRange.max))")
+// The alert deliberately keeps a high floor so the LED stays red rather than
+// rose-gold; a ~20 point swing is the pulse that remains.
+check(alertRange.max - alertRange.min >= 65, "balance alert swing is deep enough to notice (range \(alertRange.min)-%\(alertRange.max))")
+
+// MARK: - Cold-start regression guards
+//
+// These pin the shape of the side-key cold start so a later edit cannot quietly
+// restore any of the failure modes that were already fixed once:
+//   * a single NSWorkspace request with no polling (request silently dropped)
+//   * a short launch deadline that abandons a slow Electron start
+//   * trusting a pid that appears and dies in ~0.1s ("ghost" relaunch)
+//   * trusting an "already running" pid without checking it is alive
+//   * ignoring the leftover single-instance lock of the instance that just quit
+// The checks read the source, so the build fails loudly if any of it is undone.
+let coreSources = URL(fileURLWithPath: "Sources/HarnessLightCore")
+if let appSource = try? String(contentsOf: coreSources.appendingPathComponent("HarnessApp.swift"), encoding: .utf8) {
+    check(appSource.contains("private static let pollInterval: TimeInterval = 0.2"),
+          "cold start polls the process table every 0.2s")
+    check(appSource.contains("private static let stableWindow: TimeInterval = 1.2"),
+          "a launched process must stay alive before it counts")
+    check(appSource.contains("private static let launchDeadline: TimeInterval = 20"),
+          "cold start waits 20s, not the old 8s that abandoned slow starts")
+    check(appSource.contains("case workspace, openBundle, openPath, direct"),
+          "four independent launch channels exist")
+    check(appSource.contains("pid -1"),
+          "a pid -1 completion switches channel instead of waiting")
+    check(appSource.contains("cleanStaleLock"),
+          "a ghost launch clears the leftover single-instance lock")
+    check(appSource.contains("processes()"),
+          "the launch waits on the process table, not on NSRunningApplication alone")
+} else {
+    check(false, "HarnessApp.swift is readable for cold-start guards")
+}
+if let singletonSource = try? String(contentsOf: coreSources.appendingPathComponent("DSHSingleton.swift"), encoding: .utf8) {
+    check(singletonSource.contains("-> Bool"),
+          "cleanStaleLock reports what it did")
+    check(singletonSource.contains("destinationOfSymbolicLink"),
+          "a dangling SingletonLock symlink is handled, not assumed absent")
+} else {
+    check(false, "DSHSingleton.swift is readable for cold-start guards")
+}
+
 if failures.isEmpty {
     print("ALL CHECKS PASSED")
 } else {
