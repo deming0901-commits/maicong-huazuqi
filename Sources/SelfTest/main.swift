@@ -325,6 +325,19 @@ if let viewsSource = try? String(contentsOf: URL(fileURLWithPath: "Sources/Harne
     check(viewsSource.contains("private let ledCount = 12"), "the bar still models 12 LEDs")
 }
 
+// Menu-bar dot vocabulary: grey steady / blue slow breathe / amber tight
+// breathe / green steady, with a highlight that breathes in every state.
+if let iconSource = try? String(contentsOf: URL(fileURLWithPath: "Sources/HarnessLight/StatusIcon.swift"), encoding: .utf8) {
+    check(iconSource.contains("red: 142, green: 142, blue: 147)"), "idle dot is grey")
+    check(iconSource.contains("red: 0, green: 140, blue: 255)"), "executing dot is blue")
+    check(iconSource.contains("red: 255, green: 179, blue: 0)"), "waiting dot is amber")
+    check(iconSource.contains("red: 52, green: 199, blue: 89)"), "done dot is green")
+    check(iconSource.contains("period: 2.4") && iconSource.contains("period: 1.0"),
+          "slow breathe while executing, tight breathe while waiting")
+    check(iconSource.contains("NSColor.white.withAlphaComponent(0.22 * sheen)"),
+          "the highlight breathes")
+}
+
 if failures.isEmpty {
     print("ALL CHECKS PASSED")
 } else {

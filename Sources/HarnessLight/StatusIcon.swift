@@ -1,14 +1,21 @@
 import AppKit
 import HarnessLightCore
 
-/// The menu-bar dot, drawn so it mirrors whatever the LED bar is doing.
+/// The menu-bar dot.
 ///
-/// The point of this file is fidelity, not decoration: the icon is generated
-/// from the same ``SignalAppearance`` and the same phase helpers the keyboard
-/// uses, so "what the dot does" and "what the strip does" can never drift
-/// apart. Idle is the flowing light (multicolour when the palette is random),
-/// working is a blue bar filling left → right, waiting breathes amber, done
-/// breathes green from pale to vivid.
+/// The dot speaks its own fixed vocabulary instead of mirroring the keyboard's
+/// colours, because the menu bar has a handful of pixels and needs to answer
+/// "is anything happening?" at a glance:
+///
+/// | state      | colour | motion                        |
+/// |------------|--------|-------------------------------|
+/// | idle       | grey   | steady                        |
+/// | executing  | blue   | slow breathing (~2.4 s)       |
+/// | waiting    | amber  | tight breathing (~0.9 s)      |
+/// | done       | green  | steady                        |
+///
+/// The circle's highlight breathes on top of that, so the dot never looks
+/// frozen even in the two steady states.
 ///
 /// Everything is drawn at 2x into a bitmap rep: an 18 pt status item is
 /// rendered on a Retina screen, and a 1x bitmap would look soft next to the
@@ -20,11 +27,35 @@ enum StatusIcon {
     /// Half-point slices: one device pixel each at 2x, so gradients are clean.
     private static let columns = 30
 
-    /// Whether the look changes over time. A steady dot can be drawn once, an
-    /// animated one has to be redrawn on the display timer.
+    /// Every state now breathes at least the highlight, so the dot is always
+    /// redrawn on the display timer.
     static func isAnimated(_ aggregate: AggregateState, preferences: Preferences) -> Bool {
-        let look = appearance(for: aggregate, preferences: preferences)
-        return look.enabled && look.effect != .solid
+        true
+    }
+
+    /// The dot's own palette, deliberately not the user's light-bar colours.
+    struct DotLook {
+        let color: SignalColor
+        /// Full cycle in seconds, or nil for a steady fill.
+        let period: TimeInterval?
+        /// How far the fill falls at the trough (0 = no dimming).
+        let depth: Double
+    }
+
+    static func look(for kind: SignalKind?) -> DotLook {
+        switch kind {
+        case .execution?:
+            // Slow and deep enough to read as breathing, not as flicker.
+            return DotLook(color: SignalColor(red: 0, green: 140, blue: 255), period: 2.4, depth: 0.55)
+        case .attention?:
+            // Tight cycle so it draws the eye; the trough stops well short of
+            // brown so the amber stays amber.
+            return DotLook(color: SignalColor(red: 255, green: 179, blue: 0), period: 1.0, depth: 0.5)
+        case .completion?:
+            return DotLook(color: SignalColor(red: 52, green: 199, blue: 89), period: nil, depth: 0)
+        case nil:
+            return DotLook(color: SignalColor(red: 142, green: 142, blue: 147), period: nil, depth: 0)
+        }
     }
 
     static func image(
@@ -148,27 +179,57 @@ enum StatusIcon {
         preferences: Preferences,
         time: TimeInterval
     ) {
-        let look = appearance(for: aggregate, preferences: preferences)
+        let look = look(for: kind(of: aggregate))
         let circle = NSBezierPath(ovalIn: dot)
+
+        // Fill level: a steady state sits at 1, a breathing one falls to
+        // `1 - depth` at the trough of its own period.
+        let wave: Double
+        if let period = look.period {
+            wave = (sin(time / period * 2 * .pi - .pi / 2) + 1) / 2
+        } else {
+            wave = 1
+        }
+        let level = 1 - look.depth * (1 - wave)
 
         NSGraphicsContext.saveGraphicsState()
         circle.addClip()
 
-        // Neutral plate: keeps the dot readable over any menu-bar wallpaper and
-        // gives the progress look something to fill against.
+        // Neutral plate: keeps the dot readable over any menu-bar wallpaper.
         NSColor.labelColor.withAlphaComponent(0.13).setFill()
         dot.fill()
 
-        if look.enabled {
-            paint(look, kind: kind(of: aggregate), time: time)
-        }
+        fill(dim(look.color, by: level), alpha: 1)
+
+        // Highlight: a soft sheen in the upper half that breathes on its own
+        // slower cycle, so even the steady grey/green states look alive.
+        let sheen = 0.35 + 0.45 * ((sin(time / 3.2 * 2 * .pi - .pi / 2) + 1) / 2)
+        let gloss = NSBezierPath(ovalIn: NSRect(
+            x: dot.minX + 1.6, y: dot.minY + dot.height * 0.5,
+            width: dot.width - 3.2, height: dot.height * 0.44
+        ))
+        NSGraphicsContext.saveGraphicsState()
+        gloss.addClip()
+        NSColor.white.withAlphaComponent(0.22 * sheen).setFill()
+        dot.fill()
+        NSGraphicsContext.restoreGraphicsState()
 
         NSGraphicsContext.restoreGraphicsState()
 
         let rim = NSBezierPath(ovalIn: dot.insetBy(dx: 0.3, dy: 0.3))
         rim.lineWidth = 0.6
-        NSColor.labelColor.withAlphaComponent(look.enabled ? 0.4 : 0.3).setStroke()
+        NSColor.labelColor.withAlphaComponent(0.32).setStroke()
         rim.stroke()
+    }
+
+    /// Scales a colour's brightness without changing its hue.
+    private static func dim(_ color: SignalColor, by level: Double) -> SignalColor {
+        let k = min(1, max(0.05, level))
+        return SignalColor(
+            red: UInt8(clamping: Int(Double(color.red) * k)),
+            green: UInt8(clamping: Int(Double(color.green) * k)),
+            blue: UInt8(clamping: Int(Double(color.blue) * k))
+        )
     }
 
     private static func paint(_ look: SignalAppearance, kind: SignalKind?, time: TimeInterval) {
