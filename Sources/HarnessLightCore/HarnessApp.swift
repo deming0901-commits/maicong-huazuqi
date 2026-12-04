@@ -294,6 +294,19 @@ public enum HarnessApp {
     private static let launchDeadline: TimeInterval = 20
     private static let bringForwardDelays: [TimeInterval] = [0.25, 0.6, 1.2, 2.2, 3.6, 5.0]
 
+    /// Side-key behaviour: when DSH is frontmost with a visible window, the
+    /// key minimises it; otherwise it summons (restore / show / cold start).
+    public static func toggle(log: @escaping (String) -> Void) {
+        if let running = runningApplication(), !running.isTerminated,
+           isFrontmost,
+           visibleWindowCount(pids: [running.processIdentifier]) > 0 {
+            let changed = setMinimized(pid: running.processIdentifier, true, log: log)
+            log("侧键：DeepSeek Harness 在前台 -> 最小化（\(changed) 个窗口）")
+            if changed > 0 { return }
+        }
+        activate(log: log)
+    }
+
     /// Activate DeepSeek Harness, or cold start it.
     public static func activate(log: @escaping (String) -> Void) {
         if let running = runningApplication(), !running.isTerminated {

@@ -279,6 +279,13 @@ if let singletonSource = try? String(contentsOf: coreSources.appendingPathCompon
     check(false, "DSHSingleton.swift is readable for cold-start guards")
 }
 
+// Side-key toggle: frontmost DSH must minimise, not just re-activate.
+if let appSource = try? String(contentsOf: coreSources.appendingPathComponent("HarnessApp.swift"), encoding: .utf8) {
+    check(appSource.contains("public static func toggle("), "side key has a toggle path")
+    check(appSource.contains("kAXMinimizedAttribute"), "the toggle minimises through AX")
+    check(appSource.contains("侧键：DeepSeek Harness 在前台 -> 最小化"), "the toggle logs the minimise decision")
+}
+
 if failures.isEmpty {
     print("ALL CHECKS PASSED")
 } else {

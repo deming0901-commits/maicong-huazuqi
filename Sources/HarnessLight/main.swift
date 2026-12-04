@@ -275,6 +275,13 @@ if CommandLine.arguments.contains("--activate-test") {
     exit(0)
 }
 
+if CommandLine.arguments.contains("--toggle-test") {
+    HarnessApp.toggle { print("toggle: \($0)") }
+    RunLoop.main.run(until: Date().addingTimeInterval(3.0))
+    print("frontmost: \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--version") {
     print("迈从滑祖器 \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
     exit(0)
@@ -457,7 +464,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         }
                     }
                 }
-                HarnessApp.activate { [weak self] message in
+                HarnessApp.toggle { [weak self] message in
                     self?.state.lighting.note("side key: \(message)")
                 }
             }
@@ -501,8 +508,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard now.timeIntervalSince(lastSideKeyAt) > 0.4 else { return }
         lastSideKeyAt = now
         let modeText = wheelMode == 0xFF ? "button event" : "wheel mode \(wheelMode)"
-        state.lighting.note("side key pressed (\(modeText)) -> open DeepSeek Harness")
-        HarnessApp.activate { [weak self] message in
+        state.lighting.note("side key pressed (\(modeText)) -> toggle DeepSeek Harness")
+        HarnessApp.toggle { [weak self] message in
             self?.state.lighting.note("side key: \(message)")
         }
         // Restore "wheel" mode, otherwise the next wheel notch reports as a

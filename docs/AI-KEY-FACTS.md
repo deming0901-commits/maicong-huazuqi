@@ -228,6 +228,17 @@ status/<session>.json      每会话状态：execution / attention / completion
 
 ---
 
+## 5.5 侧键行为（v0.4.0）✅
+
+侧键是**切换键**，不再是单向唤起：
+
+- DSH 在前台且**有可见窗口** → **最小化**（AX `kAXMinimized = true`）；
+- 其他情况（在后台、窗口被关成隐藏、完全退出）→ 恢复 / 显示 / 冷启动。
+
+判定必须用 **onScreen 窗口数**，不能用 AX 窗口数：最小化/隐藏的窗口仍在 AX 树里。
+最小化后 `frontmost` 可能仍是 DSH，第二次按下会走恢复路径（`activate` 会
+`kAXMinimized=false` + `dsh://open`）。
+
 ## 6. 余额提醒 ✅
 
 - Host 服务：`ctx.get('deepseekAccount').getBalance({version, locale, timezoneOffsetSeconds})`
