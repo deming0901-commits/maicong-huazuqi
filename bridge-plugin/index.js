@@ -25,7 +25,10 @@ import os from 'node:os'
 
 export const name = 'harness-light-bridge'
 
-const VERSION = '1.0.0'
+/** The skin's slider is fed through a tiny same-origin JSON route. */
+export const inject = ['webServer']
+
+const VERSION = '1.1.0'
 const HEARTBEAT_MS = 2000
 const POLL_MS = 40
 const CATALOG_TTL_MS = 60_000
@@ -40,6 +43,7 @@ export function apply(ctx, config = {}) {
   const bridgeDir = path.join(dataDir, 'bridge')
   const commandsDir = path.join(bridgeDir, 'commands')
   const responsesDir = path.join(bridgeDir, 'responses')
+  const wheelAnimFile = path.join(bridgeDir, 'wheel-anim.json')
   for (const dir of [statusDir, bridgeDir, commandsDir, responsesDir]) {
     fs.mkdirSync(dir, { recursive: true })
   }
@@ -73,6 +77,55 @@ export function apply(ctx, config = {}) {
       )
     } catch {}
   }
+
+  let wheelAnimSeq = 0
+
+  /** One gesture -> a short frame timeline the skin can interpolate. */
+  function writeWheelAnim(fromIndex, toIndex, count) {
+    if (!Number.isFinite(count) || count < 2) return
+    const from = Math.round((Math.max(0, Math.min(count - 1, fromIndex)) / (count - 1)) * 240)
+    const to = Math.round((Math.max(0, Math.min(count - 1, toIndex)) / (count - 1)) * 240)
+    const distance = Math.abs(to - from)
+    writeJSONAtomic(wheelAnimFile, {
+      seq: ++wheelAnimSeq,
+      from,
+      to,
+      startedAt: Date.now(),
+      durationMs: Math.min(900, 380 + distance * 2.2),
+    })
+  }
+
+  const wheelAnimRoute = '/harness-light/wheel-anim'
+
+  function registerWheelAnimRoute() {
+    try {
+      const dispose = ctx.webServer.register({
+        kind: 'exact',
+        path: wheelAnimRoute,
+        handler: (req, res) => {
+          try {
+            const url = String(req.url ?? '')
+            const loaded = new URL(url, 'http://local').searchParams.get('loaded')
+            if (loaded) log(`wheel client loaded: ${loaded}`)
+          } catch {}
+          let body = '{"seq":0}'
+          try { body = fs.readFileSync(wheelAnimFile, 'utf8') } catch {}
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Access-Control-Allow-Origin': '*',
+          })
+          res.end(body)
+        },
+      })
+      ctx.effect?.(() => dispose)
+      log('wheel anim route registered')
+    } catch (error) {
+      log(`wheel anim route failed: ${error?.message ?? error}`)
+    }
+  }
+
+  registerWheelAnimRoute()
 
   // ---------------------------------------------------------------- status
 
@@ -515,6 +568,7 @@ export function apply(ctx, config = {}) {
     // wrapping around, so the wheel cannot jump from "Off" to the Team rung.
     const nextIndex = Math.min(count - 1, Math.max(0, index + step))
     const next = levels[nextIndex]
+    if (nextIndex !== index) writeWheelAnim(index, nextIndex, count)
     const atEdge = nextIndex === index && step !== 0
 
     if (next.teams) {

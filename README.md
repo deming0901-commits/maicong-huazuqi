@@ -147,3 +147,19 @@ tools/                        图标、打包、DMG
 - [`docs/device-profiles.json`](docs/device-profiles.json)：机器可读的型号/协议/命令表。
 - [`docs/PORTING-OTHER-MODELS.md`](docs/PORTING-OTHER-MODELS.md)：适配 G98 V3 /
   K87 V3 / V1 代键盘的逐步确认清单。
+
+## 滑动变祖皮肤联动
+
+滚轮每完成一次从左到右的滑动，皮肤会在约 0.4–0.9 秒内从当前人物渐变到下一档人物
+（中间帧连续过渡，不是直接跳图）。
+
+- 宿主插件新增 `/harness-light/wheel-anim` 路由，返回本次滑动的时间线
+  `{seq, from, to, startedAt, durationMs}`（0–240 帧，对应 0–30 档）。
+- 皮肤是一个客户端插件，使用原生 `<input type="range">`，其 `onInput` 只做预览、
+  `pointerup` 才提交。`tools/patch-liang-wheel.js` 会在这份已安装皮肤的
+  `lib/client.js` 末尾追加一个轮询器，驱动中间帧；**完全退出并重开 DSH** 后生效。
+- 皮肤更新后需要重新运行：`node tools/patch-liang-wheel.js`
+- 若客户端插件（`bridge-plugin/lib/client.js`）也被加载，两者用
+  `globalThis.__harnessLightWheelBridge` 互斥，只会有一个驱动。
+- 验证：重开 DSH 后滚轮滑动，日志应出现 `wheel client loaded: patch`
+  （或 `plugin`），并可在 `bridge/wheel-anim.json` 看到时间线。
