@@ -79,6 +79,10 @@ public final class KeyboardMonitor {
     private var wheelRunLoop: CFRunLoop?
     private var lastWheelAt = Date.distantPast
     private var lastForwardButton = false
+    /// Time of the last accepted Forward-button press, and the one before it,
+    /// so the diagnostic line can report the real interval between presses.
+    private var lastForwardFire = Date.distantPast
+    private var lastForwardPress: Date?
     private var harnessFrontmost = false
     private var frontmostTimer: Timer?
     /// Mute state sampled before a consumer side-key press, so the app can put
@@ -242,18 +246,27 @@ public final class KeyboardMonitor {
         guard product.localizedCaseInsensitiveContains("g87") else { return }
 
         // The side key can be mapped to the mouse Forward button (button 5,
-        // bit 0x10 of the buttons byte). React on the press edge only.
+        // bit 0x10 of the buttons byte).
+        //
+        // Edge detection is not enough: if the firmware's release report is
+        // coalesced away (or the interface only reports on change and we miss
+        // the up), the bit stays set and a second press is invisible. Gate on
+        // time instead, so "pressed again later" always registers.
         if bytes.count >= 2 {
             let forwardPressed = (bytes[1] & 0x10) != 0
-            if forwardPressed != lastForwardButton {
-                lastForwardButton = forwardPressed
-                if forwardPressed {
-                    DispatchQueue.main.async { [weak self] in
-                        self?.onDiagnostic?("侧键 鼠标前进键 -> 唤起 DeepSeek Harness")
-                        self?.onEvent?(.summon(previousMuted: nil))
-                    }
+            let now = Date()
+            if forwardPressed, now.timeIntervalSince(lastForwardFire) > 0.06 {
+                lastForwardFire = now
+                let delta = lastForwardPress.map { now.timeIntervalSince($0) } ?? 0
+                lastForwardPress = now
+                DispatchQueue.main.async { [weak self] in
+                    self?.onDiagnostic?(
+                        String(format: "侧键 鼠标前进键按下（距上次 %.0f ms）", delta * 1000)
+                    )
+                    self?.onEvent?(.summon(previousMuted: nil))
                 }
             }
+            lastForwardButton = forwardPressed
         }
 
         // A 5-byte boot mouse report: [id, buttons, dx, dy, wheel]. The wheel

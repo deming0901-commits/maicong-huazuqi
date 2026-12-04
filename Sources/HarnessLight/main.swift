@@ -543,9 +543,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// no way back without opening the menu.
     private func handleSideKey(wheelMode: UInt8, previousMuted: Bool? = nil) {
         let now = Date()
-        guard now >= sideKeySuppressedUntil else { return }
+        guard now >= sideKeySuppressedUntil else {
+            state.lighting.note(String(format: "侧键被忽略（刚切换完，还剩 %.0f ms 抑制）",
+                                       sideKeySuppressedUntil.timeIntervalSince(now) * 1000))
+            return
+        }
         lastSideKeyAt = now
         let modeText = wheelMode == 0xFF ? "button event" : "wheel mode \(wheelMode)"
+        state.lighting.note(String(format: "侧键原始按下（窗口 %.0f ms）", sideKeyGesture.window * 1000))
+        sideKeyGesture.onMeasure = { [weak self] gap in
+            self?.state.lighting.note(String(format: "侧键间隔 %.0f ms", gap * 1000))
+        }
         sideKeyGesture.press(single: { [weak self] in
             self?.sideKeySingleClick(modeText: modeText, previousMuted: previousMuted)
         }, double: { [weak self] in

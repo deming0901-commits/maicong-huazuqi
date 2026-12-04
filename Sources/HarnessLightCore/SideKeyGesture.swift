@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Turns the side key's raw presses into single- and double-click gestures.
@@ -17,8 +18,19 @@ public final class SideKeyGesture {
 
     private var pending: DispatchWorkItem?
     private var lastPressAt = Date.distantPast
+    /// Reports the measured gap between two presses so the recogniser can be
+    /// tuned against the user's real double-click speed.
+    public var onMeasure: ((TimeInterval) -> Void)?
 
-    public init(window: TimeInterval = 0.32, coalesce: TimeInterval = 0.12) {
+    /// The window follows the system's own double-click speed (System Settings →
+    /// Trackpad/Mouse), which is 0.5 s by default: a fixed 0.32 s window was
+    /// shorter than a normal double click.
+    public static var systemWindow: TimeInterval {
+        let interval = NSEvent.doubleClickInterval
+        return min(0.6, max(0.2, interval))
+    }
+
+    public init(window: TimeInterval = SideKeyGesture.systemWindow, coalesce: TimeInterval = 0.08) {
         self.window = window
         self.coalesce = coalesce
     }
@@ -27,7 +39,9 @@ public final class SideKeyGesture {
     public func press(single: @escaping () -> Void, double: @escaping () -> Void) {
         run {
             let now = Date()
-            if now.timeIntervalSince(self.lastPressAt) < self.coalesce { return }
+            let gap = now.timeIntervalSince(self.lastPressAt)
+            if gap < self.coalesce { return }
+            if self.lastPressAt != .distantPast { self.onMeasure?(gap) }
             self.lastPressAt = now
 
             if self.pending != nil {
