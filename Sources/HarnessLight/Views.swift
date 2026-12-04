@@ -82,8 +82,6 @@ struct MenuBarContent: View {
                     Label(state.tr("settings.officialMode"), systemImage: "keyboard.badge.ellipsis")
                 }
                 .toggleStyle(.checkbox)
-                Text(state.tr("menu.officialModeHint"))
-                    .font(.caption2).foregroundColor(.secondary)
             }
             Button { state.quit() } label: { Label(state.tr("menu.quit"), systemImage: "power") }
         }

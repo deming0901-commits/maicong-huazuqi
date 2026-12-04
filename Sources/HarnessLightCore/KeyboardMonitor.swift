@@ -83,6 +83,9 @@ public final class KeyboardMonitor {
     /// so the diagnostic line can report the real interval between presses.
     private var lastForwardFire = Date.distantPast
     private var lastForwardPress: Date?
+    /// Last buttons byte seen, so press/release edges can be logged verbatim.
+    private var lastButtonsByte: UInt8 = 0
+    private var buttonChanges = 0
     private var harnessFrontmost = false
     private var frontmostTimer: Timer?
     /// Mute state sampled before a consumer side-key press, so the app can put
@@ -253,7 +256,22 @@ public final class KeyboardMonitor {
         // the up), the bit stays set and a second press is invisible. Gate on
         // time instead, so "pressed again later" always registers.
         if bytes.count >= 2 {
-            let forwardPressed = (bytes[1] & 0x10) != 0
+            let buttons = bytes[1]
+            // Log every change of the buttons byte, press AND release: without
+            // the release line there is no way to tell "the key never reports
+            // again" apart from "we dropped the second press".
+            if buttons != lastButtonsByte {
+                lastButtonsByte = buttons
+                buttonChanges += 1
+                let index = buttonChanges
+                let head = bytes.prefix(6).map { String(format: "%02X", $0) }.joined(separator: " ")
+                DispatchQueue.main.async { [weak self] in
+                    self?.onDiagnostic?(
+                        String(format: "侧键 鼠标报文变化 #%d buttons=0x%02X [%@]", index, buttons, head)
+                    )
+                }
+            }
+            let forwardPressed = (buttons & 0x10) != 0
             let now = Date()
             if forwardPressed, now.timeIntervalSince(lastForwardFire) > 0.06 {
                 lastForwardFire = now
@@ -452,6 +470,12 @@ public final class KeyboardMonitor {
             }
         }
         let mode: UInt8
+        if command == 1792, WheelModeGuard.isEcho {
+            let ms = WheelModeGuard.sinceLastWrite * 1000
+            DispatchQueue.main.async { [weak self] in
+                self?.onDiagnostic?(String(format: "侧键事件 1792 被当作回显忽略（距上次写入 %.0f ms）", ms))
+            }
+        }
         if let wheelMode = VendorEvent.sideKeyWheelMode(in: bytes) {
             mode = wheelMode
         } else if VendorEvent.sideKeyButtonPressed(in: bytes) {

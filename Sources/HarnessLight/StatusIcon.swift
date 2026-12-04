@@ -27,10 +27,10 @@ enum StatusIcon {
     /// Half-point slices: one device pixel each at 2x, so gradients are clean.
     private static let columns = 30
 
-    /// Every state now breathes at least the highlight, so the dot is always
-    /// redrawn on the display timer.
+    /// Every state breathes at least the highlight, so the dot is redrawn on
+    /// the display timer -- except in official mode, which is a steady ring.
     static func isAnimated(_ aggregate: AggregateState, preferences: Preferences) -> Bool {
-        true
+        !preferences.officialMode
     }
 
     /// The dot's own palette, deliberately not the user's light-bar colours.
@@ -179,6 +179,17 @@ enum StatusIcon {
         preferences: Preferences,
         time: TimeInterval
     ) {
+        // Official mode: the bar belongs to the keyboard, so the menu-bar dot
+        // is the only place the mode can be shown. A hollow ring reads as
+        // "handed over" at a glance, and is unmistakable next to the filled dot.
+        if preferences.officialMode {
+            let ring = NSBezierPath(ovalIn: dot.insetBy(dx: 2.2, dy: 2.2))
+            ring.lineWidth = 2.0
+            NSColor.labelColor.withAlphaComponent(0.55).setStroke()
+            ring.stroke()
+            return
+        }
+
         let look = look(for: kind(of: aggregate))
         let circle = NSBezierPath(ovalIn: dot)
 
