@@ -295,6 +295,18 @@ if CommandLine.arguments.contains("--toggle-test") {
     exit(0)
 }
 
+if let flag = CommandLine.arguments.firstIndex(of: "--login-item") {
+    let action = flag + 1 < CommandLine.arguments.count ? CommandLine.arguments[flag + 1] : "status"
+    switch action {
+    case "on", "off":
+        let result = LoginLaunch.setEnabled(action == "on")
+        print("login item -> \(result)")
+    default:
+        print("login item status: \(LoginLaunch.status)")
+    }
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--version") {
     print("迈从滑祖器 \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
     exit(0)

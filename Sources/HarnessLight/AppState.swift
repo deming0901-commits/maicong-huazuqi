@@ -22,6 +22,7 @@ final class AppState: ObservableObject {
     @Published var bridgeStatus: BridgeInstallStatus
     @Published var installingBridge = false
     @Published var showInstallSheet = false
+    @Published var loginItemStatus: LoginLaunch.Status = .unknown
     @Published var balance: Double?
     @Published var balanceCurrency = "CNY"
     @Published var balanceError: String?
@@ -89,6 +90,19 @@ final class AppState: ObservableObject {
         try? statusStore.ensureDirectory()
         bridge.ensureDirectories()
         bridge.cleanup()
+        // Make the system match the stored preference, then show what it says.
+        loginItemStatus = LoginLaunch.reconcile(preference: preferences.launchAtLogin)
+        if (loginItemStatus == .enabled || loginItemStatus == .requiresApproval),
+           !preferences.launchAtLogin {
+            // Enabled in System Settings: adopt it so the switch shows the truth.
+            preferences.launchAtLogin = true
+            PreferencesStore.save(preferences)
+        } else if loginItemStatus != .enabled, loginItemStatus != .requiresApproval,
+                  preferences.launchAtLogin {
+            // Registration did not take: keep the UI honest instead of showing
+            // a switch that claims something the system does not.
+            lighting.note("launch at login not active: \(loginItemStatus)")
+        }
         refreshPermissions()
         refreshBridge()
         refreshConnection()
@@ -429,6 +443,22 @@ final class AppState: ObservableObject {
         case .attention: return tr("settings.attention")
         case .completion: return tr("settings.completion")
         }
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        preferences.launchAtLogin = enabled
+        savePreferences()
+        loginItemStatus = LoginLaunch.setEnabled(enabled)
+        if loginItemStatus != .enabled && preferences.launchAtLogin {
+            // The system refused; do not leave a switch showing "on".
+            loginItemStatus = LoginLaunch.status
+        }
+        lighting.note("launch at login -> \(loginItemStatus)")
+        lighting.persistLogs()
+    }
+
+    func refreshLoginItemStatus() {
+        loginItemStatus = LoginLaunch.status
     }
 
     func setDemo(_ enabled: Bool) {

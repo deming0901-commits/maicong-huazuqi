@@ -286,6 +286,21 @@ if let appSource = try? String(contentsOf: coreSources.appendingPathComponent("H
     check(appSource.contains("侧键：DeepSeek Harness 在前台 -> 最小化"), "the toggle logs the minimise decision")
 }
 
+// Launch at login: the switch must be backed by the real login-item status,
+// not just a stored preference, and both languages must have the strings.
+if let loginSource = try? String(contentsOf: coreSources.appendingPathComponent("LoginLaunch.swift"), encoding: .utf8) {
+    check(loginSource.contains("SMAppService.mainApp.status"), "login item reads the real system status")
+    check(loginSource.contains("case requiresApproval"), "login item reports the approval state")
+    check(loginSource.contains("func reconcile"), "login item reconciles preference with the system")
+}
+let zh = L.table["zh-Hans"] ?? [:]
+let en = L.table["en"] ?? [:]
+for key in ["settings.launchAtLogin", "settings.launchAtLoginHint", "settings.launchAtLoginApproval"] {
+    check(zh[key]?.isEmpty == false, "zh string present: \(key)")
+    check(en[key]?.isEmpty == false, "en string present: \(key)")
+}
+check(Preferences().launchAtLogin, "a fresh install launches at login by default")
+
 if failures.isEmpty {
     print("ALL CHECKS PASSED")
 } else {

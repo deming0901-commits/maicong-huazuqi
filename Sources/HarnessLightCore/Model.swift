@@ -367,7 +367,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         )
         style = .system
         language = .system
-        launchAtLogin = false
+        launchAtLogin = true
         protocolMode = .qhw
         lightingOpcode = 0x0303
         qhwFlags = 3
@@ -403,7 +403,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         signals = try c.decodeIfPresent([String: SignalAppearance].self, forKey: .signals) ?? [:]
         style = try c.decodeIfPresent(InterfaceStyle.self, forKey: .style) ?? .system
         language = try c.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .system
-        launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
+        launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? true
         protocolMode = try c.decodeIfPresent(MchoseProtocolMode.self, forKey: .protocolMode) ?? .qhw
         lightingOpcode = try c.decodeIfPresent(UInt16.self, forKey: .lightingOpcode) ?? 0x0303
         qhwFlags = try c.decodeIfPresent(Int.self, forKey: .qhwFlags) ?? 3
@@ -508,6 +508,17 @@ public enum L {
             "menu.bridgeOnline": "DSH 桥接在线", "menu.bridgeOffline": "DSH 桥接离线",
             "menu.bridgeMissing": "DSH 桥接未安装",
             "settings.title": "迈从滑祖器", "settings.lights": "灯条",
+            "settings.launchAtLogin": "开机自启",
+            "settings.launchAtLoginHint": "登录 macOS 后自动运行，侧键、灯效和余额提醒随开随用。",
+            "settings.launchAtLoginApproval": "已加入登录项，但需要你在「系统设置 → 通用 → 登录项」中允许。",
+            "settings.launchAtLoginOpen": "打开登录项设置",
+            "settings.appearance": "外观",
+            "settings.language": "语言",
+            "settings.styleSystem": "跟随系统",
+            "settings.styleLight": "浅色",
+            "settings.styleDark": "深色",
+            "settings.languageSystem": "跟随系统",
+
             "settings.harness": "DeepSeek Harness", "settings.general": "通用", "settings.advanced": "高级",
             "settings.hint": "灯光显示在方向键上方的 RGB 灯条（12 颗灯珠），主键区背光保持不变。",
             "settings.execution": "执行中", "settings.attention": "需要回应", "settings.completion": "已完成",
@@ -577,6 +588,17 @@ public enum L {
             "menu.bridgeOnline": "DSH bridge online", "menu.bridgeOffline": "DSH bridge offline",
             "menu.bridgeMissing": "DSH bridge not installed",
             "settings.title": "迈从滑祖器", "settings.lights": "Light bar",
+            "settings.launchAtLogin": "Launch at login",
+            "settings.launchAtLoginHint": "Starts with macOS so the side key, light bar and balance alert are ready immediately.",
+            "settings.launchAtLoginApproval": "Added to Login Items, but macOS still needs you to allow it in System Settings → General → Login Items.",
+            "settings.launchAtLoginOpen": "Open Login Items",
+            "settings.appearance": "Appearance",
+            "settings.language": "Language",
+            "settings.styleSystem": "System",
+            "settings.styleLight": "Light",
+            "settings.styleDark": "Dark",
+            "settings.languageSystem": "Follow system",
+
             "settings.harness": "DeepSeek Harness", "settings.general": "General", "settings.advanced": "Advanced",
             "settings.hint": "Signals appear on the RGB light bar above the arrow keys (12 LEDs); main key backlight is untouched.",
             "settings.execution": "Executing", "settings.attention": "Needs you", "settings.completion": "Completed",

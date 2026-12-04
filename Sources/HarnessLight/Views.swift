@@ -439,30 +439,40 @@ struct SettingsView: View {
 
     private var generalTab: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Picker("Appearance", selection: Binding(
+            Picker(state.tr("settings.appearance"), selection: Binding(
                 get: { state.preferences.style },
                 set: { state.preferences.style = $0; state.savePreferences(); applyStyle() }
             )) {
-                Text("System").tag(InterfaceStyle.system)
-                Text("Light").tag(InterfaceStyle.light)
-                Text("Dark").tag(InterfaceStyle.dark)
+                Text(state.tr("settings.styleSystem")).tag(InterfaceStyle.system)
+                Text(state.tr("settings.styleLight")).tag(InterfaceStyle.light)
+                Text(state.tr("settings.styleDark")).tag(InterfaceStyle.dark)
             }
-            Picker("Language", selection: Binding(
+            Picker(state.tr("settings.language"), selection: Binding(
                 get: { state.preferences.language },
                 set: { state.preferences.language = $0; state.savePreferences() }
             )) {
-                Text("Follow system").tag(AppLanguage.system)
+                Text(state.tr("settings.languageSystem")).tag(AppLanguage.system)
                 Text("简体中文").tag(AppLanguage.zhHans)
                 Text("English").tag(AppLanguage.en)
             }
-            Toggle("Launch at login", isOn: Binding(
+
+            Divider().padding(.vertical, 2)
+            Toggle(state.tr("settings.launchAtLogin"), isOn: Binding(
                 get: { state.preferences.launchAtLogin },
-                set: {
-                    state.preferences.launchAtLogin = $0
-                    LoginLaunch.setEnabled($0)
-                    state.savePreferences()
-                }
+                set: { state.setLaunchAtLogin($0) }
             ))
+            Text(state.tr("settings.launchAtLoginHint"))
+                .font(.caption).foregroundColor(.secondary)
+            if state.loginItemStatus == .requiresApproval {
+                HStack(spacing: 8) {
+                    Text(state.tr("settings.launchAtLoginApproval"))
+                        .font(.caption).foregroundColor(.orange)
+                    Button(state.tr("settings.launchAtLoginOpen")) {
+                        LoginLaunch.openLoginItemsSettings()
+                    }
+                    .controlSize(.small)
+                }
+            }
             Spacer()
         }
         .padding(20)
