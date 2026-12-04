@@ -31,6 +31,9 @@ public final class LightingController {
     private var activePreferences = Preferences()
     private var profileBytes: [UInt8]?
     private var sideModeEnabled = false
+    /// Official mode: the keyboard belongs to M HUB. No lighting writes, no
+    /// occupancy claim, no wheel-mode forcing.
+    private var officialMode = false
     private let logLock = NSLock()
 
     // M HUB reserves the keyboard with a 0x0022 broadcast every 5 seconds.
@@ -125,8 +128,12 @@ public final class LightingController {
                         // toggles volume/brightness/wheel in firmware, and in
                         // the first two the wheel produces no scroll events at
                         // all -- the model switching would silently stop.
-                        wheelModeEnsured = forceWheelMode(2)
-                        log("wheel mode -> 2 (\(wheelModeEnsured ? "ok" : "no reply"))")
+                        if !officialMode {
+                            wheelModeEnsured = forceWheelMode(2)
+                            log("wheel mode -> 2 (\(wheelModeEnsured ? "ok" : "no reply"))")
+                        } else {
+                            log("official mode: leaving the wheel alone")
+                        }
                         // Do NOT read the profile here. The 2.4G receiver does
                         // not answer read commands, and waiting for one blocks
                         // the caller for the whole timeout. The official
@@ -135,7 +142,7 @@ public final class LightingController {
                     } catch {
                         log("open failed: \(error)")
                     }
-                    startOccupyHeartbeat()
+                    if !officialMode { startOccupyHeartbeat() }
                 }
             case .failure(let error):
                 if descriptor != nil {
@@ -192,6 +199,11 @@ public final class LightingController {
     @discardableResult
     public func apply(_ state: AggregateState, preferences: Preferences, flashLit: Bool = true) -> LightingOutcome {
         update(preferences: preferences)
+        // Official mode owns nothing: never fight M HUB for the LEDs.
+        if officialMode {
+            animatorTarget = state
+            return LightingOutcome(written: false, readbackMatched: nil, message: "official mode")
+        }
         // Hand the new state to the animator; it takes over colour/brightness
         // from here, so the change-driven write below only fires to hand off
         // ownership (and to cover the disabled path).
@@ -303,6 +315,7 @@ public final class LightingController {
 
     /// Shows a state for a moment even though it is not the live aggregate.
     public func preview(_ state: AggregateState) {
+        guard !officialMode else { return }
         previewTarget = state
         animationStart = Date()
         // Force the next tick to write even if the frame looks unchanged.
@@ -393,6 +406,52 @@ public final class LightingController {
             // Drop the frame silently; the next tick retries.
         }
     }
+
+    /// Hands the keyboard back to the official driver, or takes it again.
+    ///
+    /// Entering: restore the user's own idle look once (so the bar is not left
+    /// frozen on a status colour), then stop the animator and stop claiming the
+    /// device. Leaving: claim it again, put the wheel back into wheel mode and
+    /// resume the current state.
+    public func setOfficialMode(_ enabled: Bool, preferences: Preferences) {
+        update(preferences: preferences)
+        guard officialMode != enabled else { return }
+        officialMode = enabled
+        if enabled {
+            log("official mode ON: releasing the keyboard")
+            if let transport, sideModeEnabled || lastState.on {
+                let target = preferences.protocolMode == .qhw
+                    ? preferences.idle.barState(at: 0)
+                    : .off
+                let frames = Self.reports(
+                    for: target, preferences: preferences, sequence: sequence,
+                    profileBytes: profileBytes, sideModeEnabled: sideModeEnabled
+                )
+                sequence = sequence &+ UInt8(frames.count)
+                lastState = target
+                do {
+                    try sendSequence(frames)
+                    log("official mode: restored the configured look")
+                } catch {
+                    log("official mode: restore failed: \(error)")
+                }
+            }
+            stopAnimator()
+            stopOccupyHeartbeat()
+            sideModeEnabled = false
+        } else {
+            log("official mode OFF: taking the keyboard back")
+            if transport != nil {
+                wheelModeEnsured = forceWheelMode(2)
+                log("wheel mode -> 2 (\(wheelModeEnsured ? "ok" : "no reply"))")
+                startOccupyHeartbeat()
+            }
+            lastState = .off
+            startAnimatorIfNeeded()
+        }
+    }
+
+    public var isOfficialMode: Bool { officialMode }
 
     /// Puts the bar back the way the keyboard was configured before this app
     /// touched it: the flowing-light effect while the app is idle, a plain off

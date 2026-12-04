@@ -295,6 +295,24 @@ if CommandLine.arguments.contains("--toggle-test") {
     exit(0)
 }
 
+if let flag = CommandLine.arguments.firstIndex(of: "--official-mode") {
+    let action = flag + 1 < CommandLine.arguments.count ? CommandLine.arguments[flag + 1] : "status"
+    var prefs = PreferencesStore.load()
+    let target = action == "on" ? true : (action == "off" ? false : prefs.officialMode)
+    if action == "on" || action == "off" {
+        prefs.officialMode = target
+        PreferencesStore.save(prefs)
+    }
+    let controller = LightingController()
+    controller.update(preferences: prefs)
+    _ = controller.refreshConnection()
+    controller.setOfficialMode(target, preferences: prefs)
+    print("official mode: \(target)")
+    RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+    controller.persistLogs()
+    exit(0)
+}
+
 if let flag = CommandLine.arguments.firstIndex(of: "--login-item") {
     let action = flag + 1 < CommandLine.arguments.count ? CommandLine.arguments[flag + 1] : "status"
     switch action {
@@ -472,13 +490,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             switch event {
             case .wheel(let delta):
+                // Official mode: the wheel belongs to M HUB / the keyboard.
+                guard !self.state.preferences.officialMode else { return }
                 guard self.state.preferences.modelSwitchEnabled else { return }
                 let action = self.state.preferences.wheelAction
                 self.state.lighting.note("wheel \(delta) -> \(action.rawValue) step")
                 self.state.modelSwitcher.step(delta, field: action.rawValue)
             case .sideKey(let mode):
+                guard !self.state.preferences.officialMode else {
+                    self.state.lighting.note("side key ignored (official mode)")
+                    return
+                }
                 self.handleSideKey(wheelMode: mode)
             case .summon(let previousMuted):
+                guard !self.state.preferences.officialMode else {
+                    self.state.lighting.note("consumer side key ignored (official mode)")
+                    return
+                }
                 self.state.lighting.note("consumer side key -> open DeepSeek Harness")
                 // The system processes the mute key too; put the audio back.
                 if let previousMuted {

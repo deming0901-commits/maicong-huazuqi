@@ -228,6 +228,12 @@ final class AppState: ObservableObject {
     }
 
     private func evaluateBalanceAlert() {
+        // In official mode the bar belongs to M HUB; the alert still updates its
+        // own state so it appears the moment control is taken back.
+        guard !preferences.officialMode else {
+            balanceAlertActive = (balance ?? .greatestFiniteMagnitude) < preferences.balanceThreshold
+            return
+        }
         guard preferences.balanceAlertEnabled, let balance else {
             clearBalanceAlert()
             return
@@ -443,6 +449,19 @@ final class AppState: ObservableObject {
         case .attention: return tr("settings.attention")
         case .completion: return tr("settings.completion")
         }
+    }
+
+    /// Hands the wheel, side key and light bar back to M HUB / the keyboard's
+    /// own profile, or takes them over again.
+    func setOfficialMode(_ enabled: Bool) {
+        preferences.officialMode = enabled
+        PreferencesStore.save(preferences)
+        lighting.setOfficialMode(enabled, preferences: preferences)
+        if !enabled {
+            lighting.forceRewrite()
+            _ = lighting.apply(aggregate, preferences: preferences, flashLit: flashLit)
+        }
+        lighting.persistLogs()
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {

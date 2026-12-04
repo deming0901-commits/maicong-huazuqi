@@ -301,6 +301,23 @@ for key in ["settings.launchAtLogin", "settings.launchAtLoginHint", "settings.la
 }
 check(Preferences().launchAtLogin, "a fresh install launches at login by default")
 
+// Official mode: handing the keyboard back must cover all three surfaces.
+if let lightingSource = try? String(contentsOf: coreSources.appendingPathComponent("LightingController.swift"), encoding: .utf8) {
+    check(lightingSource.contains("func setOfficialMode"), "official mode has an explicit handover")
+    check(lightingSource.contains("official mode ON: releasing the keyboard"), "the handover is logged")
+    check(lightingSource.contains("return LightingOutcome(written: false, readbackMatched: nil, message: \"official mode\")"),
+          "apply() writes nothing while official mode is on")
+    check(lightingSource.contains("if !officialMode { startOccupyHeartbeat() }"),
+          "official mode stops claiming the device")
+}
+if let monitorSource = try? String(contentsOf: URL(fileURLWithPath: "Sources/HarnessLight/main.swift"), encoding: .utf8) {
+    check(monitorSource.contains("official mode") , "keyboard events check official mode")
+}
+check(Preferences().officialMode == false, "official mode is off by default")
+let zhOfficial = (L.table["zh-Hans"] ?? [:])["settings.officialMode"] ?? ""
+let enOfficial = (L.table["en"] ?? [:])["settings.officialMode"] ?? ""
+check(!zhOfficial.isEmpty && !enOfficial.isEmpty, "official mode strings exist in both languages")
+
 if failures.isEmpty {
     print("ALL CHECKS PASSED")
 } else {

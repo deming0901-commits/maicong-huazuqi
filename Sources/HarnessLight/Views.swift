@@ -74,6 +74,13 @@ struct MenuBarContent: View {
                 Label(state.tr("menu.diagnostics"), systemImage: "doc.text.magnifyingglass")
             }
             Divider()
+            Toggle(isOn: Binding(
+                get: { state.preferences.officialMode },
+                set: { state.setOfficialMode($0) }
+            )) {
+                Label(state.tr("settings.officialMode"), systemImage: "keyboard.badge.ellipsis")
+            }
+            .toggleStyle(.checkbox)
             Button { state.quit() } label: { Label(state.tr("menu.quit"), systemImage: "power") }
         }
         .padding(14)
@@ -439,6 +446,13 @@ struct SettingsView: View {
 
     private var generalTab: some View {
         VStack(alignment: .leading, spacing: 14) {
+            Toggle(state.tr("settings.officialMode"), isOn: Binding(
+                get: { state.preferences.officialMode },
+                set: { state.setOfficialMode($0) }
+            ))
+            Text(state.tr("settings.officialModeHint"))
+                .font(.caption).foregroundColor(.secondary)
+            Divider().padding(.vertical, 2)
             Picker(state.tr("settings.appearance"), selection: Binding(
                 get: { state.preferences.style },
                 set: { state.preferences.style = $0; state.savePreferences(); applyStyle() }
