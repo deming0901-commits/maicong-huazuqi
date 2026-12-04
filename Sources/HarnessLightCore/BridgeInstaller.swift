@@ -138,6 +138,57 @@ public final class BridgeInstaller {
         profileDirectory.appendingPathComponent("package.json")
     }
 
+    /// One-click install used by the distribution package's postinstall.
+    /// Copies the bundled plugin into the desktop profile and adds it to the
+    /// profile manifest (dependency + bundle list), so the user does not have
+    /// to pick the folder in Harness's plugin page.
+    @discardableResult
+    public func installForUser(home: URL) throws -> String {
+        guard let source = bundledPluginURL else { throw BridgeInstallError.pluginMissing }
+        let profile = home.appendingPathComponent(".dsh/profiles/desktop", isDirectory: true)
+        let manifest = profile.appendingPathComponent("package.json")
+        guard fileManager.fileExists(atPath: profile.path),
+              fileManager.fileExists(atPath: manifest.path) else {
+            throw BridgeInstallError.copyFailed("没有找到 DSH 的 desktop profile，请先打开一次 DeepSeek Harness")
+        }
+        let destination = profile
+            .appendingPathComponent("node_modules", isDirectory: true)
+            .appendingPathComponent(Self.bundleName, isDirectory: true)
+        do {
+            try? fileManager.removeItem(at: destination)
+            try fileManager.createDirectory(
+                at: destination.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+            try fileManager.copyItem(at: source, to: destination)
+
+            let data = try Data(contentsOf: manifest)
+            guard var root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw BridgeInstallError.copyFailed("profile 的 package.json 不是对象")
+            }
+            var dependencies = root["dependencies"] as? [String: Any] ?? [:]
+            dependencies[Self.bundleName] = "file:./node_modules/\(Self.bundleName)"
+            root["dependencies"] = dependencies
+
+            var dsh = root["dsh"] as? [String: Any] ?? [:]
+            var profileSection = dsh["profile"] as? [String: Any] ?? [:]
+            var bundles = profileSection["bundles"] as? [String] ?? []
+            if !bundles.contains(Self.bundleName) { bundles.append(Self.bundleName) }
+            profileSection["bundles"] = bundles
+            dsh["profile"] = profileSection
+            root["dsh"] = dsh
+
+            let next = try JSONSerialization.data(
+                withJSONObject: root, options: [.prettyPrinted, .sortedKeys]
+            )
+            try next.write(to: manifest, options: .atomic)
+            return destination.path
+        } catch let error as BridgeInstallError {
+            throw error
+        } catch {
+            throw BridgeInstallError.copyFailed(error.localizedDescription)
+        }
+    }
+
     public func profileListsBundle() -> Bool {
         guard let data = try? Data(contentsOf: profileManifestURL),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

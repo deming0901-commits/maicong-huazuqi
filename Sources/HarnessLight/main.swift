@@ -29,6 +29,19 @@ if CommandLine.arguments.contains("--bridge-status") {
     exit(0)
 }
 
+if let flag = CommandLine.arguments.firstIndex(of: "--install-plugin-for-user"),
+   flag + 1 < CommandLine.arguments.count {
+    let home = URL(fileURLWithPath: CommandLine.arguments[flag + 1], isDirectory: true)
+    do {
+        let path = try BridgeInstaller().installForUser(home: home)
+        print("plugin installed: \(path)")
+        exit(0)
+    } catch {
+        print("plugin install failed: \(error.localizedDescription)")
+        exit(1)
+    }
+}
+
 if CommandLine.arguments.contains("--install-bridge") {
     do {
         let installer = BridgeInstaller()

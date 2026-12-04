@@ -24,46 +24,6 @@ export function apply(ctx) {
   let timer = 0
   let settle = 0
 
-  // The skin swaps a single <img> with no cross-fade; fade the previous one out
-  // over the new one so the wheel-driven sequence reads as a smooth dissolve.
-  const installCrossfade = () => {
-    if (globalThis.__harnessLightCrossfade) return
-    globalThis.__harnessLightCrossfade = true
-    let backdrop = null
-    let observer = null
-    let current = null
-    const attach = (el) => {
-      if (observer) observer.disconnect()
-      backdrop = el
-      current = el.querySelector('img.liang-skin-sequence-frame')
-      observer = new MutationObserver(() => {
-        const img = el.querySelector('img.liang-skin-sequence-frame')
-        if (!img || img === current) return
-        const previous = current
-        current = img
-        if (!previous || !previous.src || previous.src === img.src) return
-        const ghost = previous.cloneNode(true)
-        ghost.style.transition = 'opacity 160ms linear'
-        ghost.style.opacity = '1'
-        ghost.style.pointerEvents = 'none'
-        el.appendChild(ghost)
-        requestAnimationFrame(() => { ghost.style.opacity = '0' })
-        setTimeout(() => ghost.remove(), 220)
-      })
-      observer.observe(el, { childList: true })
-    }
-    const scan = () => {
-      const el = document.querySelector('.liang-skin-backdrop')
-      if (el && el !== backdrop) attach(el)
-    }
-    const scanTimer = setInterval(scan, 500)
-    scan()
-    globalThis.addEventListener('beforeunload', () => {
-      clearInterval(scanTimer)
-      if (observer) observer.disconnect()
-    })
-  }
-
   const findInput = () => document.querySelector('input.liang-effort-control__range')
 
   const setNativeValue = (el, value) => {
@@ -116,7 +76,6 @@ export function apply(ctx) {
     } catch {}
   }
 
-  installCrossfade()
   timer = setInterval(poll, POLL_MS)
   void poll()
 

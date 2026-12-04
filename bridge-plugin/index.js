@@ -91,7 +91,7 @@ export function apply(ctx, config = {}) {
       from,
       to,
       startedAt: Date.now(),
-      durationMs: Math.min(1400, 650 + distance * 4.0),
+      durationMs: Math.min(1200, 520 + distance * 3.2),
     })
   }
 

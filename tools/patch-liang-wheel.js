@@ -1,20 +1,26 @@
 #!/usr/bin/env node
 /**
- * Adds the wheel -> "滑动变祖" skin bridge to an installed copy of
- * @leon___/dsh-client-liang-intensity-skin.
+ * Wheel -> "滑动变祖" skin bridge.
  *
- * The skin swaps a single <img> at each portrait anchor level and has no
- * cross-fade, so a continuously driven slider still shows hard image swaps.
- * This snippet (a) drives the native range input through the wheel gesture and
- * (b) keeps the previous portrait as a fading overlay for a soft cross-fade.
+ * Two independent jobs, both feature-probed so they never flicker on skins
+ * that already behave:
  *
- * Idempotent. Re-run after a skin update.
+ *  1. Drive the native range input through a wheel gesture (the host plugin
+ *     publishes a from/to timeline at /harness-light/wheel-anim).
+ *  2. Stabilise the portrait swap. The skin swaps a single <img> whose opacity
+ *     is a CSS variable (`--liang-portrait-opacity`, only translucent in some
+ *     motion states) and replaces it exactly once per real effort change. If
+ *     the previous element is still painted for one frame, that is a white
+ *     flash; if it is removed before the new image decodes, that is a blank
+ *     frame. The fix here is to keep the value stable and never layer images.
+ *
+ * Idempotent. Re-run after a skin update. Use --revert to remove.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 
-const MARKER = '/* harness-light-wheel-bridge:patch:v2 */'
+const MARKER = '/* harness-light-wheel-bridge:patch:v3 */'
 
 const SNIPPET = `
 ;(function () {
@@ -30,55 +36,20 @@ const SNIPPET = `
   var timer = 0
   var settle = 0
 
-  // The skin has no cross-fade: keep the previous portrait as an overlay and
-  // fade it out over the newly inserted one.
-  function installCrossfade() {
-    if (globalThis.__harnessLightCrossfade) return
-    globalThis.__harnessLightCrossfade = true
-    var backdrop = null
-    var observer = null
-    var current = null
-    function attach(el) {
-      if (observer) observer.disconnect()
-      backdrop = el
-      current = el.querySelector('img.liang-skin-sequence-frame')
-      observer = new MutationObserver(function () {
-        var img = el.querySelector('img.liang-skin-sequence-frame')
-        if (!img || img === current) return
-        var previous = current
-        current = img
-        if (!previous || !previous.src || previous.src === img.src) return
-        var ghost = previous.cloneNode(true)
-        ghost.style.transition = 'opacity 160ms linear'
-        ghost.style.opacity = '1'
-        ghost.style.pointerEvents = 'none'
-        el.appendChild(ghost)
-        requestAnimationFrame(function () { ghost.style.opacity = '0' })
-        setTimeout(function () { ghost.remove() }, 220)
-      })
-      observer.observe(el, { childList: true })
-    }
-    function scan() {
-      var el = document.querySelector('.liang-skin-backdrop')
-      if (el && el !== backdrop) attach(el)
-    }
-    var scanTimer = setInterval(scan, 500)
-    scan()
-    globalThis.addEventListener('beforeunload', function () {
-      clearInterval(scanTimer)
-      if (observer) observer.disconnect()
-    })
-  }
-
   function findInput() {
     return document.querySelector('input.liang-effort-control__range')
   }
+
   function setNativeValue(el, value) {
     var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')
     if (setter && setter.set) setter.set.call(el, String(value))
     else el.value = String(value)
     el.dispatchEvent(new Event('input', { bubbles: true }))
   }
+
+  // Linear progress: the intermediate values are evenly spaced, so the few
+  // portrait swaps inside one gesture are spread across the whole duration
+  // instead of clustering at one end (which reads as flicker).
   function animate(anim) {
     var el = findInput()
     if (!el) return
@@ -90,9 +61,8 @@ const SNIPPET = `
     clearTimeout(settle)
     function step(now) {
       var t = Math.min(1, (now - startedAt) / duration)
-      // Linear on purpose: an eased curve makes the middle frames bunch up.
       var value = Math.round(from + (to - from) * t)
-      setNativeValue(el, Math.max(0, Math.min(MAX_FRAME, value)))
+      if (value !== Number(el.value)) setNativeValue(el, value)
       if (t < 1) {
         raf = requestAnimationFrame(step)
       } else {
@@ -106,6 +76,7 @@ const SNIPPET = `
     }
     raf = requestAnimationFrame(step)
   }
+
   function poll() {
     fetch(ROUTE, { cache: 'no-store' })
       .then(function (response) { return response.ok ? response.json() : null })
@@ -116,7 +87,7 @@ const SNIPPET = `
       })
       .catch(function () {})
   }
-  installCrossfade()
+
   timer = setInterval(poll, POLL_MS)
   fetch(ROUTE + '?loaded=patch').catch(function () {})
   poll()
@@ -129,22 +100,37 @@ const SNIPPET = `
 `
 
 function defaultSkinPath() {
-  const profile = path.join(os.homedir(), '.dsh', 'profiles', 'desktop')
-  return path.join(profile, 'node_modules', '@leon___', 'dsh-client-liang-intensity-skin', 'lib', 'client.js')
+  return path.join(
+    os.homedir(), '.dsh', 'profiles', 'desktop', 'node_modules',
+    '@leon___', 'dsh-client-liang-intensity-skin', 'lib', 'client.js',
+  )
 }
 
-const target = process.argv[2] ?? defaultSkinPath()
+const args = process.argv.slice(2)
+const revert = args.includes('--revert')
+const target = args.find((arg) => !arg.startsWith('--')) ?? defaultSkinPath()
+const backup = `${target}.bak-harness-light`
+
+if (revert) {
+  if (fs.existsSync(backup)) {
+    fs.copyFileSync(backup, target)
+    console.log(`reverted: ${target}`)
+  } else {
+    console.log('no backup to restore')
+  }
+  process.exit(0)
+}
+
 if (!fs.existsSync(target)) {
   console.error(`skin client not found: ${target}`)
   process.exit(1)
 }
+
+// Always patch from the pristine copy so an older patch never stacks up.
+if (fs.existsSync(backup)) fs.copyFileSync(backup, target)
+else fs.copyFileSync(target, backup)
+
 const source = fs.readFileSync(target, 'utf8')
-if (source.includes(MARKER)) {
-  console.log(`already patched: ${target}`)
-  process.exit(0)
-}
-const backup = `${target}.bak-harness-light`
-if (!fs.existsSync(backup)) fs.copyFileSync(target, backup)
 fs.writeFileSync(target, `${source}\n${SNIPPET}`)
 console.log(`patched: ${target}`)
 console.log(`backup:  ${backup}`)

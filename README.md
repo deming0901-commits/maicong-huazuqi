@@ -164,3 +164,28 @@ tools/                        图标、打包、DMG
   `globalThis.__harnessLightWheelBridge` 互斥，只会有一个驱动。
 - 验证：重开 DSH 后滚轮滑动，日志应出现 `wheel client loaded: patch`
   （或 `plugin`），并可在 `bridge/wheel-anim.json` 看到时间线。
+
+## 分发（给别人用）
+
+```bash
+./tools/build-release.sh
+```
+
+产出 `dist/迈从滑祖器 安装包.dmg`，内含：
+
+| 文件 | 说明 |
+|---|---|
+| `迈从滑祖器 安装包.pkg` | 一键安装：装 App 到 /Applications，并把桥接插件装进当前用户的 DSH desktop profile |
+| `使用说明书.pdf` | 2 页图文说明（安装 / 使用 / 常见问题 / 卸载 / 隐私） |
+| `快速开始.txt` | 三步上手 |
+
+安装器行为（`tools/build-pkg.sh` 里的 postinstall）：
+
+1. 复制 App 到 `/Applications`；
+2. 清除下载隔离标记（本应用使用本地签名，未做苹果公证，否则 Gatekeeper 会拦“已损坏”）；
+3. 调用 `HarnessLight --install-plugin-for-user <home>`，把插件复制到
+   `~/.dsh/profiles/desktop/node_modules/harness-light-bridge`，
+   并把依赖与 bundle 写进该 profile 的 `package.json`（保留其它插件与皮肤）；
+4. 若 DSH 还没打开过（没有 profile），跳过插件安装并提示用 App 里的「安装桥接插件」。
+
+单独构建：`./tools/build-pkg.sh`；只出 PDF：`swiftc -O tools/make-manual.swift -o /tmp/m && /tmp/m docs/使用说明书.md out.pdf`
