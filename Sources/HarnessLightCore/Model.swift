@@ -339,6 +339,9 @@ public struct Preferences: Codable, Equatable, Sendable {
     /// (and the keyboard's own profile) own the wheel, side key and lights
     /// again. The menu-bar app keeps running and resumes instantly when off.
     public var officialMode: Bool
+    /// Keep the "finished" look on the bar until the user operates Harness
+    /// again, instead of clearing it after `completion.displaySeconds`.
+    public var completionUntilInteraction: Bool
     /// Watch the signed-in account balance and show a red breathing bar while
     /// it is below `balanceThreshold`.
     public var balanceAlertEnabled: Bool
@@ -382,6 +385,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         wheelAction = .reasoning
         keepHarnessWarm = true
         officialMode = false
+        completionUntilInteraction = true
         balanceAlertEnabled = true
         balanceThreshold = 8.8
         schemaVersion = Preferences.currentSchemaVersion
@@ -398,7 +402,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case signals, idle, style, language, launchAtLogin, protocolMode
         case lightingOpcode, qhwFlags, demoMode, verifiedDeviceIDs, modelSwitchEnabled, wheelAction, keepHarnessWarm
-        case officialMode
+        case officialMode, completionUntilInteraction
         case balanceAlertEnabled, balanceThreshold
         case schemaVersion
     }
@@ -420,6 +424,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         wheelAction = try c.decodeIfPresent(WheelAction.self, forKey: .wheelAction) ?? .reasoning
         keepHarnessWarm = try c.decodeIfPresent(Bool.self, forKey: .keepHarnessWarm) ?? true
         officialMode = try c.decodeIfPresent(Bool.self, forKey: .officialMode) ?? false
+        completionUntilInteraction = try c.decodeIfPresent(Bool.self, forKey: .completionUntilInteraction) ?? true
         balanceAlertEnabled = try c.decodeIfPresent(Bool.self, forKey: .balanceAlertEnabled) ?? true
         balanceThreshold = min(1_000_000, max(0, try c.decodeIfPresent(Double.self, forKey: .balanceThreshold) ?? 8.8))
         schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 0
@@ -518,6 +523,9 @@ public enum L {
             "settings.title": "迈从滑祖器", "settings.lights": "灯条",
             "settings.launchAtLogin": "开机自启",
             "settings.officialMode": "让出键盘控制权（官方模式）",
+            "settings.completionPersist": "完成后保持绿色，直到再次操作 DeepSeek Harness",
+            "settings.completionPersistHint": "开启后，任务完成的绿色不会自动消失；你在 DeepSeek Harness 里点击、打字或滚动时才会回到空闲灯效。",
+
             "settings.officialModeHint": "开启后不再改灯条、不再占用设备、不再拦截滚轮和侧键，滚轮/侧键/灯条全部回到 M HUB 与键盘自身的设置。",
             "menu.officialMode": "官方模式（已让出控制）",
 
@@ -602,6 +610,9 @@ public enum L {
             "settings.title": "迈从滑祖器", "settings.lights": "Light bar",
             "settings.launchAtLogin": "Launch at login",
             "settings.officialMode": "Hand the keyboard back (official mode)",
+            "settings.completionPersist": "Keep the finished look until DeepSeek Harness is used again",
+            "settings.completionPersistHint": "The completion colour stays on the bar instead of timing out; it clears when you click, type or scroll in DeepSeek Harness.",
+
             "settings.officialModeHint": "Stops writing the light bar, stops claiming the device and stops reacting to the wheel and side key, so M HUB and the keyboard's own profile control all three again.",
             "menu.officialMode": "Official mode (control released)",
 

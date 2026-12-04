@@ -140,6 +140,9 @@ public final class StatusStore {
         now: TimeInterval = Date().timeIntervalSince1970
     ) -> (state: AggregateState, summary: SignalSummary) {
         let completionWindow = TimeInterval(preferences.appearance(for: .completion).displaySeconds)
+        // "Finished" can be sticky: it stays until the user operates Harness,
+        // which clears the record explicitly. Otherwise it is a short flash.
+        let completionSticky = preferences.completionUntilInteraction
         var winners: [SignalKind: SignalAppearance] = [:]
         var summary = SignalSummary()
 
@@ -147,7 +150,7 @@ public final class StatusStore {
             let appearance = preferences.appearance(for: record.state)
             let isFresh: Bool
             if record.state == .completion {
-                isFresh = now - record.updated <= completionWindow
+                isFresh = completionSticky || now - record.updated <= completionWindow
             } else if record.state == .execution {
                 // A bridge or hook that never reports again must not pin the
                 // bar blue.
@@ -174,6 +177,22 @@ public final class StatusStore {
             state = .off
         }
         return (state, summary)
+    }
+
+    /// Drops only the "finished" records, which is what a new interaction with
+    /// Harness should do: the green goes away, running work keeps its colour.
+    @discardableResult
+    public func clearCompletion() -> Int {
+        guard let files = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return 0 }
+        var removed = 0
+        for url in files {
+            guard let data = try? Data(contentsOf: url),
+                  let record = try? JSONDecoder().decode(SignalRecord.self, from: data),
+                  record.state == .completion else { continue }
+            try? fileManager.removeItem(at: url)
+            removed += 1
+        }
+        return removed
     }
 
     public func clear() {

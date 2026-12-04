@@ -42,6 +42,7 @@ final class AppState: ObservableObject {
     private var lastPersist = Date.distantPast
     private var lastBridgeRefresh = Date.distantPast
     private var lastReassert = Date.distantPast
+    private let userActivity = UserActivityMonitor(bundleID: HarnessApp.bundleID)
     private var lastBalanceCheck = Date.distantPast
 
     /// Pure red, kept near full brightness: a dim red LED looks rose-gold.
@@ -90,6 +91,16 @@ final class AppState: ObservableObject {
         try? statusStore.ensureDirectory()
         bridge.ensureDirectories()
         bridge.cleanup()
+        // A sticky "finished" look is cleared by the user operating Harness,
+        // not by a timer, so watch their input while Harness is frontmost.
+        userActivity.onActivity = { [weak self] in
+            self?.handleHarnessInteraction()
+        }
+        if preferences.completionUntilInteraction {
+            userActivity.start()
+            lighting.note("completion stickiness on: watching input while Harness is frontmost")
+        }
+
         // Make the system match the stored preference, then show what it says.
         loginItemStatus = LoginLaunch.reconcile(preference: preferences.launchAtLogin)
         if (loginItemStatus == .enabled || loginItemStatus == .requiresApproval),
@@ -453,6 +464,39 @@ final class AppState: ObservableObject {
 
     /// Hands the wheel, side key and light bar back to M HUB / the keyboard's
     /// own profile, or takes them over again.
+    /// The user clicked, typed or scrolled in DeepSeek Harness: retire the
+    /// "finished" state so the bar returns to idle.
+    private func handleHarnessInteraction() {
+        guard preferences.completionUntilInteraction else { return }
+        let removed = statusStore.clearCompletion()
+        guard removed > 0 else { return }
+        lighting.note("completion cleared by user interaction (\(removed) record(s))")
+        refreshAggregateNow()
+    }
+
+    /// Re-reads the records immediately instead of waiting for the next tick.
+    private func refreshAggregateNow() {
+        let trusted = bridgeHealth.isOnline || !bridge.seenEver()
+        let result = trusted
+            ? statusStore.aggregate(preferences: preferences)
+            : (state: AggregateState.off, summary: SignalSummary())
+        aggregate = result.state
+        summary = result.summary
+        _ = lighting.apply(aggregate, preferences: preferences, flashLit: flashLit)
+        lighting.persistLogs()
+    }
+
+    func setCompletionUntilInteraction(_ enabled: Bool) {
+        preferences.completionUntilInteraction = enabled
+        savePreferences()
+        if enabled {
+            userActivity.start()
+        } else {
+            userActivity.stop()
+            refreshAggregateNow()
+        }
+    }
+
     func setOfficialMode(_ enabled: Bool) {
         preferences.officialMode = enabled
         PreferencesStore.save(preferences)

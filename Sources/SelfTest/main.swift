@@ -94,7 +94,10 @@ store.ingest(stdinData: jsonEvent("b", "turn/start"), now: now)
 let first = store.aggregate(preferences: Preferences(), now: now)
 check(first.state.kind == .execution && first.summary.execution == 1 && first.summary.completion == 1,
       "execution outranks completion")
-check(store.aggregate(preferences: Preferences(), now: now + 6).summary.completion == 0, "completion expires")
+var timedPrefs = Preferences()
+timedPrefs.completionUntilInteraction = false     // the timed path, not the sticky one
+check(store.aggregate(preferences: timedPrefs, now: now + 6).summary.completion == 0,
+      "completion expires on a timer when stickiness is off")
 store.ingest(stdinData: jsonEvent("c", "approval/request"), now: now)
 check(store.aggregate(preferences: Preferences(), now: now).state.kind == .attention, "attention outranks execution")
 
@@ -336,6 +339,32 @@ if let iconSource = try? String(contentsOf: URL(fileURLWithPath: "Sources/Harnes
           "slow breathe while executing, tight breathe while waiting")
     check(iconSource.contains("NSColor.white.withAlphaComponent(0.22 * sheen)"),
           "the highlight breathes")
+}
+
+// Sticky completion: with `completionUntilInteraction`, a finished record must
+// outlive displaySeconds and only disappear when an interaction clears it.
+do {
+    let dir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("selftest-status-\(UUID().uuidString)", isDirectory: true)
+    let store = StatusStore(directory: dir)
+    var prefs = Preferences()
+    let now = Date().timeIntervalSince1970
+    _ = store.write(session: "s1", owner: "s1", state: .completion, at: now)
+
+    prefs.completionUntilInteraction = true
+    let sticky = store.aggregate(preferences: prefs, now: now + 600)
+    check(sticky.state.kind == .completion, "sticky completion survives the display window")
+
+    prefs.completionUntilInteraction = false
+    let timed = store.aggregate(preferences: prefs, now: now + 600)
+    check(timed.state.kind == nil, "without stickiness the completion still times out")
+
+    prefs.completionUntilInteraction = true
+    let removed = store.clearCompletion()
+    let after = store.aggregate(preferences: prefs, now: now + 600)
+    check(removed == 1, "the interaction clears exactly the finished record")
+    check(after.state.kind == nil, "clearing the completion returns the bar to idle")
+    try? FileManager.default.removeItem(at: dir)
 }
 
 if failures.isEmpty {

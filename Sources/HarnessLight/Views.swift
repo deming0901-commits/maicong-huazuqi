@@ -284,6 +284,20 @@ struct SettingsView: View {
                     SignalRow(kind: kind)
                         .environmentObject(state)
                 }
+
+                // The "finished" look can outlive its timer: keep it until the
+                // user touches Harness again.
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle(state.tr("settings.completionPersist"), isOn: Binding(
+                        get: { state.preferences.completionUntilInteraction },
+                        set: { state.setCompletionUntilInteraction($0) }
+                    ))
+                    Text(state.tr("settings.completionPersistHint"))
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                .padding(12)
+                .background(Color.primary.opacity(0.04))
+                .cornerRadius(8)
                 HStack {
                     Button(state.tr("menu.preview")) { state.startPreviewFlow() }
                     if state.previewing != nil {
