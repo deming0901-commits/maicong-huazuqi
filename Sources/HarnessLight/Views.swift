@@ -117,44 +117,28 @@ struct LightBarView: View {
     /// Firmware effects using the keyboard's random palette paint their own
     /// hues — mirrored here so the preview looks like the real strip.
     var randomPalette: Bool = false
-    var labels: Bool = true
 
     private let ledCount = 12
 
     var body: some View {
-        VStack(spacing: 8) {
-            TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
-                let time = context.date.timeIntervalSinceReferenceDate
-                HStack(spacing: 4) {
-                    ForEach(0..<ledCount, id: \.self) { index in
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(fill(index: index, time: time))
-                            .frame(width: 14, height: 8)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 2)
-                                    .stroke(Color.secondary.opacity(0.35), lineWidth: 0.5)
-                            )
-                    }
+        // Just the 12-LED strip, enlarged: the keycap row underneath said
+        // nothing the hint text does not, and it competed with the bar for
+        // attention.
+        TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 8) {
+                ForEach(0..<ledCount, id: \.self) { index in
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(fill(index: index, time: time))
+                        .frame(width: 28, height: 16)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4)
+                                .stroke(Color.secondary.opacity(0.35), lineWidth: 0.5)
+                        )
                 }
             }
-            if labels {
-                HStack(spacing: 4) {
-                    ForEach(["", "", "", "↑", "←", "↓", "→"], id: \.self) { key in
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(Color.secondary.opacity(0.12))
-                                .frame(width: 24, height: 20)
-                            Text(key).font(.system(size: 11))
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.trailing, 8)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
-                )
-            }
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.vertical, 6)
         }
     }
 

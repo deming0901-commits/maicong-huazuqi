@@ -318,6 +318,13 @@ let zhOfficial = (L.table["zh-Hans"] ?? [:])["settings.officialMode"] ?? ""
 let enOfficial = (L.table["en"] ?? [:])["settings.officialMode"] ?? ""
 check(!zhOfficial.isEmpty && !enOfficial.isEmpty, "official mode strings exist in both languages")
 
+// The light-bar preview is just the 12 LEDs: the keycap row was removed and the
+// wireframe enlarged, so it reads as the bar itself rather than a keyboard.
+if let viewsSource = try? String(contentsOf: URL(fileURLWithPath: "Sources/HarnessLight/Views.swift"), encoding: .utf8) {
+    check(!viewsSource.contains("\"↑\", \"←\", \"↓\", \"→\""), "the keycap row is gone from the bar preview")
+    check(viewsSource.contains("private let ledCount = 12"), "the bar still models 12 LEDs")
+}
+
 if failures.isEmpty {
     print("ALL CHECKS PASSED")
 } else {
