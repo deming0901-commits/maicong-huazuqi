@@ -526,8 +526,9 @@ public enum L {
             "settings.completionPersist": "完成后保持绿色，直到再次操作 DeepSeek Harness",
             "settings.completionPersistHint": "开启后，任务完成的绿色不会自动消失；你在 DeepSeek Harness 里点击、打字或滚动时才会回到空闲灯效。",
 
-            "settings.officialModeHint": "开启后不再改灯条、不再占用设备、不再拦截滚轮和侧键，滚轮/侧键/灯条全部回到 M HUB 与键盘自身的设置。",
-            "menu.officialMode": "官方模式（已让出控制）",
+            "settings.officialModeHint": "开启后不再改灯条、不再占用设备、不再拦截滚轮和侧键，滚轮/侧键/灯条全部回到 M HUB 与键盘自身的设置。双击侧键也可随时切换。",
+            "menu.officialMode": "官方模式（双击侧键可切换）",
+            "menu.officialModeHint": "也可以双击侧键快速切换",
 
             "settings.launchAtLoginHint": "登录 macOS 后自动运行，侧键、灯效和余额提醒随开随用。",
             "settings.launchAtLoginApproval": "已加入登录项，但需要你在「系统设置 → 通用 → 登录项」中允许。",
@@ -559,7 +560,7 @@ public enum L {
             "settings.modelSwitch": "启用滚轮手势", "settings.wheelAction": "滚轮调节",
             "settings.wheelReasoning": "推理等级", "settings.wheelModel": "模型",
             "settings.modelSwitchHint": "仅在 DeepSeek Harness 位于前台时生效；一格一级（推理等级含智能体团队协作，或按设置切模型）。",
-            "settings.hotkeyHint": "无线模式下可用 ⌃⌥⇧D 唤起 DeepSeek Harness；侧键需要 USB 有线连接。",
+            "settings.hotkeyHint": "无线模式下可用 ⌃⌥⇧D 唤起 DeepSeek Harness；双击侧键在官方模式与迈从滑祖器之间切换。",
             "settings.balanceTitle": "余额不足提醒",
             "settings.balanceEnable": "余额低于阈值时，灯条亮红色呼吸灯",
             "settings.balanceThreshold": "阈值",
@@ -613,8 +614,9 @@ public enum L {
             "settings.completionPersist": "Keep the finished look until DeepSeek Harness is used again",
             "settings.completionPersistHint": "The completion colour stays on the bar instead of timing out; it clears when you click, type or scroll in DeepSeek Harness.",
 
-            "settings.officialModeHint": "Stops writing the light bar, stops claiming the device and stops reacting to the wheel and side key, so M HUB and the keyboard's own profile control all three again.",
-            "menu.officialMode": "Official mode (control released)",
+            "settings.officialModeHint": "Stops writing the light bar, stops claiming the device and stops reacting to the wheel and side key, so M HUB and the keyboard's own profile control all three again. Double-click the side key to switch anytime.",
+            "menu.officialMode": "Official mode (double-click the side key)",
+            "menu.officialModeHint": "Or double-click the side key",
 
             "settings.launchAtLoginHint": "Starts with macOS so the side key, light bar and balance alert are ready immediately.",
             "settings.launchAtLoginApproval": "Added to Login Items, but macOS still needs you to allow it in System Settings → General → Login Items.",
@@ -646,7 +648,7 @@ public enum L {
             "settings.modelSwitch": "Wheel gestures", "settings.wheelAction": "Wheel adjusts",
             "settings.wheelReasoning": "Reasoning effort", "settings.wheelModel": "Model",
             "settings.modelSwitchHint": "Only while DeepSeek Harness is frontmost; one notch = one level (reasoning levels + Agent Teams, or models when selected).",
-            "settings.hotkeyHint": "On 2.4G, press ⌃⌥⇧D to summon DeepSeek Harness; the side key needs the USB cable.",
+            "settings.hotkeyHint": "On 2.4G, press ⌃⌥⇧D to summon DeepSeek Harness; double-click the side key to switch between official mode and the app.",
             "settings.balanceTitle": "Low balance alert",
             "settings.balanceEnable": "Show a red breathing bar when the balance is below the threshold",
             "settings.balanceThreshold": "Threshold",

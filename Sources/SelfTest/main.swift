@@ -367,6 +367,41 @@ do {
     try? FileManager.default.removeItem(at: dir)
 }
 
+// Side-key gesture: one press acts once, two presses inside the window act as
+// a double click, and near-simultaneous echoes count as one press.
+// The callbacks run on the main queue, so the test pumps the run loop rather
+// than sleeping -- otherwise nothing could ever fire.
+func runGesture(_ gapsMilliseconds: [UInt64]) -> (singles: Int, doubles: Int) {
+    let gesture = SideKeyGesture()
+    var singles = 0
+    var doubles = 0
+    let fire = {
+        gesture.press(single: { singles += 1 }, double: { doubles += 1 })
+    }
+    fire()
+    for gap in gapsMilliseconds.dropFirst() {
+        RunLoop.current.run(until: Date().addingTimeInterval(Double(gap) / 1000))
+        fire()
+    }
+    RunLoop.current.run(until: Date().addingTimeInterval(0.9))
+    return (singles, doubles)
+}
+
+let onePress = runGesture([0])
+check(onePress.singles == 1 && onePress.doubles == 0, "one press is a single click")
+
+let twoPresses = runGesture([0, 200])
+check(twoPresses.doubles == 1 && twoPresses.singles == 0,
+      "two presses inside the window are a double click")
+
+let coalescedPair = runGesture([0, 40])
+check(coalescedPair.singles == 1 && coalescedPair.doubles == 0,
+      "an immediate duplicate is coalesced, not a double click")
+
+let slowSecond = runGesture([0, 600])
+check(slowSecond.doubles == 0 && slowSecond.singles >= 1,
+      "a slow second press is not a double click")
+
 if failures.isEmpty {
     print("ALL CHECKS PASSED")
 } else {

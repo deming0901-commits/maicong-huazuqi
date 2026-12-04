@@ -497,29 +497,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.state.lighting.note("wheel \(delta) -> \(action.rawValue) step")
                 self.state.modelSwitcher.step(delta, field: action.rawValue)
             case .sideKey(let mode):
-                guard !self.state.preferences.officialMode else {
-                    self.state.lighting.note("side key ignored (official mode)")
-                    return
-                }
                 self.handleSideKey(wheelMode: mode)
             case .summon(let previousMuted):
-                guard !self.state.preferences.officialMode else {
-                    self.state.lighting.note("consumer side key ignored (official mode)")
-                    return
-                }
-                self.state.lighting.note("consumer side key -> open DeepSeek Harness")
-                // The system processes the mute key too; put the audio back.
-                if let previousMuted {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        if let current = SystemAudio.isMuted, current != previousMuted {
-                            let restored = SystemAudio.setMuted(previousMuted)
-                            self.state.lighting.note("audio mute restored to \(previousMuted ? "muted" : "unmuted") -> \(restored)")
-                        }
-                    }
-                }
-                HarnessApp.toggle { [weak self] message in
-                    self?.state.lighting.note("side key: \(message)")
-                }
+                self.handleSideKey(wheelMode: 0xFF, previousMuted: previousMuted)
             }
         }
         keyboardMonitor.start()
@@ -552,25 +532,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var lastSideKeyAt = Date.distantPast
     private var sideKeySuppressedUntil = Date.distantPast
+    private let sideKeyGesture = SideKeyGesture()
 
-    /// The firmware repeats the frame while the key is held, and writing the
-    /// wheel mode back produces the same report, so both are debounced here.
-    private func handleSideKey(wheelMode: UInt8) {
+    /// One physical press of the side key. A single click summons DeepSeek
+    /// Harness; a double click moves the keyboard between 迈从滑祖器 and the
+    /// official driver.
+    ///
+    /// Detection runs before the official-mode guard on purpose: the double
+    /// click has to work while control is handed over, otherwise there would be
+    /// no way back without opening the menu.
+    private func handleSideKey(wheelMode: UInt8, previousMuted: Bool? = nil) {
         let now = Date()
         guard now >= sideKeySuppressedUntil else { return }
-        guard now.timeIntervalSince(lastSideKeyAt) > 0.4 else { return }
         lastSideKeyAt = now
         let modeText = wheelMode == 0xFF ? "button event" : "wheel mode \(wheelMode)"
+        sideKeyGesture.press(single: { [weak self] in
+            self?.sideKeySingleClick(modeText: modeText, previousMuted: previousMuted)
+        }, double: { [weak self] in
+            self?.sideKeyDoubleClick(modeText: modeText)
+        })
+    }
+
+    private func sideKeySingleClick(modeText: String, previousMuted: Bool?) {
+        guard !state.preferences.officialMode else {
+            state.lighting.note("side key (\(modeText)) ignored: official mode")
+            return
+        }
         state.lighting.note("side key pressed (\(modeText)) -> toggle DeepSeek Harness")
+        // The system processes the mute key too; put the audio back once the
+        // gesture settled (a double click toggles it twice and cancels out).
+        if let previousMuted {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                guard let self else { return }
+                if let current = SystemAudio.isMuted, current != previousMuted {
+                    let restored = SystemAudio.setMuted(previousMuted)
+                    self.state.lighting.note("audio mute restored to \(previousMuted ? "muted" : "unmuted") -> \(restored)")
+                }
+            }
+        }
         HarnessApp.toggle { [weak self] message in
             self?.state.lighting.note("side key: \(message)")
         }
-        // Restore "wheel" mode, otherwise the next wheel notch reports as a
-        // volume key and the model switching stops working.
-        sideKeySuppressedUntil = now.addingTimeInterval(1.2)
+        restoreWheelAfterSideKey()
+    }
+
+    private func sideKeyDoubleClick(modeText: String) {
+        let goingOfficial = !state.preferences.officialMode
+        state.setOfficialMode(goingOfficial)
+        state.lighting.note("side key double click (\(modeText)) -> \(goingOfficial ? "official mode" : "迈从滑祖器 mode")")
+        state.lighting.persistLogs()
+        // In official mode the bar is handed over, so a beep is the one piece
+        // of feedback that still works.
+        NSSound.beep()
+        restoreWheelAfterSideKey()
+    }
+
+    /// The side key flips the firmware's wheel mode; put it back so the next
+    /// notch still scrolls. Skipped in official mode, where the wheel belongs
+    /// to the keyboard's own profile.
+    private func restoreWheelAfterSideKey() {
+        guard !state.preferences.officialMode else { return }
+        sideKeySuppressedUntil = Date().addingTimeInterval(0.9)
         state.lighting.forceWheelMode(2)
-        // The mode command rewrites device state; put the bar back on the
-        // current signal instead of leaving it to the firmware.
         state.reassertLight()
     }
 

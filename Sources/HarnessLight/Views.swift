@@ -74,13 +74,17 @@ struct MenuBarContent: View {
                 Label(state.tr("menu.diagnostics"), systemImage: "doc.text.magnifyingglass")
             }
             Divider()
-            Toggle(isOn: Binding(
-                get: { state.preferences.officialMode },
-                set: { state.setOfficialMode($0) }
-            )) {
-                Label(state.tr("settings.officialMode"), systemImage: "keyboard.badge.ellipsis")
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle(isOn: Binding(
+                    get: { state.preferences.officialMode },
+                    set: { state.setOfficialMode($0) }
+                )) {
+                    Label(state.tr("settings.officialMode"), systemImage: "keyboard.badge.ellipsis")
+                }
+                .toggleStyle(.checkbox)
+                Text(state.tr("menu.officialModeHint"))
+                    .font(.caption2).foregroundColor(.secondary)
             }
-            .toggleStyle(.checkbox)
             Button { state.quit() } label: { Label(state.tr("menu.quit"), systemImage: "power") }
         }
         .padding(14)
