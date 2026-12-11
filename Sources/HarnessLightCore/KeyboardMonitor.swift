@@ -70,6 +70,9 @@ public enum VendorEvent {
 /// starves both readers).
 public final class KeyboardMonitor {
     public var onEvent: ((KeyboardEvent) -> Void)?
+    /// Called when the wheel is clearly in media mode (it is sending volume
+    /// keys instead of scroll deltas). The owner writes the wheel mode back.
+    public var onWheelModeDrift: (() -> Void)?
     public var onDiagnostic: ((String) -> Void)?
 
     // MARK: Wheel (keyboard mouse interface, HID manager read)
@@ -85,6 +88,7 @@ public final class KeyboardMonitor {
     private var lastForwardPress: Date?
     /// Last buttons byte seen, so press/release edges can be logged verbatim.
     private var lastButtonsByte: UInt8 = 0
+    private var lastDriftFix = Date.distantPast
     private var buttonChanges = 0
     private var harnessFrontmost = false
     private var frontmostTimer: Timer?
@@ -271,6 +275,21 @@ public final class KeyboardMonitor {
                     )
                 }
             }
+            // A short report (id 3, one usage) carrying a Consumer usage means
+            // the wheel is in volume/brightness mode: scrolling is emitting
+            // media keys instead of scroll deltas, so the reasoning-level
+            // gesture is silently dead. Heal the mode instead of waiting for a
+            // side-key press that may never come.
+            if bytes.count <= 4, buttons == 0xE9 || buttons == 0xEA || buttons == 0xE2 {
+                let now = Date()
+                if now.timeIntervalSince(lastDriftFix) > 3 {
+                    lastDriftFix = now
+                    DispatchQueue.main.async { [weak self] in
+                        self?.onDiagnostic?(String(format: "滚轮处于媒体模式（usage=0x%02X），写回滚轮模式 2", buttons))
+                        self?.onWheelModeDrift?()
+                    }
+                }
+            }
             let forwardPressed = (buttons & 0x10) != 0
             let now = Date()
             if forwardPressed, now.timeIntervalSince(lastForwardFire) > 0.06 {
@@ -436,6 +455,16 @@ public final class KeyboardMonitor {
                 self?.onDiagnostic?("侧键通道收到上报 cmd=\(command)（第 \(count) 条）")
             }
         }
+        // Anything that is not one of the commands this app writes is foreign
+        // input: a key, a knob, a firmware notification. Log every occurrence
+        // (they are rare) so a press can never be invisible.
+        let hostCommands: Set<Int> = [34, 512, 517, 770, 771, 779, 783]
+        if !hostCommands.contains(command), bytes.count > 1 {
+            let head = bytes.prefix(16).map { String(format: "%02X", $0) }.joined(separator: " ")
+            DispatchQueue.main.async { [weak self] in
+                self?.onDiagnostic?("设备主动上报 cmd=\(command) [\(head)]")
+            }
+        }
         if !loggedVendorCommands.contains(command), bytes.count > 1 {
             loggedVendorCommands.insert(command)
             let length = bytes.count
@@ -461,6 +490,26 @@ public final class KeyboardMonitor {
         // The side key is the one event we must never lose silently: log its
         // raw shape whenever the firmware reports command 1792, whether or not
         // it parses, so a future mismatch is visible in Diagnostics.
+        // The firmware reports a wheel-mode change with command 783 as well:
+        // payload[0] is the new mode. Our own writes always carry mode 2, so a
+        // frame carrying anything else came from the keyboard -- that is the
+        // side key (which the firmware wires to "toggle the wheel mode").
+        if command == 783, bytes.count > 8 {
+            let mode = bytes[8]
+            DispatchQueue.main.async { [weak self] in
+                self?.onDiagnostic?("设备报告滚轮模式 -> \(mode)")
+            }
+            // The firmware toggles between 2 (wheel) and 0 (volume), so half
+            // the presses land on mode 2. Filtering on "mode != 2" therefore
+            // dropped every other press. Only our own write's immediate echo is
+            // ignored now; any other report is a key press whatever the mode.
+            if !WheelModeGuard.isEcho {
+                DispatchQueue.main.async { [weak self] in
+                    self?.onEvent?(.sideKey(wheelMode: mode))
+                }
+            }
+            return
+        }
         if command == 1792 {
             let bitmap = bytes.count > 9 ? (Int(bytes[8]) | Int(bytes[9]) << 8) : -1
             let mode = bytes.count > 26 ? Int(bytes[26]) : -1

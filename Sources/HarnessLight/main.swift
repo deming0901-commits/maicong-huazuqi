@@ -313,6 +313,26 @@ if let flag = CommandLine.arguments.firstIndex(of: "--official-mode") {
     exit(0)
 }
 
+if let flag = CommandLine.arguments.firstIndex(of: "--demo"),
+   flag + 1 < CommandLine.arguments.count {
+    // Light show: `--demo execution 4` asks the running app to show one state
+    // for N seconds. It writes a request file, never the device, because a
+    // second HID writer would fight the app for the keyboard.
+    let kind = CommandLine.arguments[flag + 1]
+    let seconds = flag + 2 < CommandLine.arguments.count
+        ? (Double(CommandLine.arguments[flag + 2]) ?? 4) : 4
+    let request: [String: Any] = ["kind": kind, "until": Date().timeIntervalSince1970 + seconds]
+    let dir = SupportPaths.applicationSupport
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    if let data = try? JSONSerialization.data(withJSONObject: request) {
+        try? data.write(to: SupportPaths.demoRequestFile, options: .atomic)
+        print("demo: \(kind) for \(Int(seconds))s")
+        exit(0)
+    }
+    print("demo: could not write the request")
+    exit(1)
+}
+
 if CommandLine.arguments.contains("--side-log") {
     // Prints the side-key trail from the diagnostics log: the fastest way to
     // see whether a press reached the app, and how far apart two presses were.
@@ -537,6 +557,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self?.state.lighting.note("side key: \(message)")
                 }
             }
+        }
+        keyboardMonitor.onWheelModeDrift = { [weak self] in
+            self?.state.lighting.forceWheelMode(2)
         }
         keyboardMonitor.start()
         state.refreshPermissions()

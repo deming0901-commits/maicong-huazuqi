@@ -368,6 +368,14 @@ do {
     try? FileManager.default.removeItem(at: dir)
 }
 
+// Some firmware reports the side key as a wheel-mode change on command 783
+// instead of the documented 1792 event. Both must reach the handler.
+if let monitorSource = try? String(contentsOf: coreSources.appendingPathComponent("KeyboardMonitor.swift"), encoding: .utf8) {
+    check(monitorSource.contains("设备报告滚轮模式"), "a device-reported wheel mode is logged")
+    check(monitorSource.contains("if !WheelModeGuard.isEcho"),
+          "any non-echo wheel-mode report counts as a press (the firmware toggles 2 <-> 0)")
+}
+
 if failures.isEmpty {
     print("ALL CHECKS PASSED")
 } else {

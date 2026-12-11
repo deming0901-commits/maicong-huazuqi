@@ -129,7 +129,9 @@ for (cx, cy, r) in [(488.0, 884.0, 19.0), (536.0, 906.0, 14.0), (576.0, 874.0, 1
 
 // MARK: - MCHOSE logo
 
-let logoURL = URL(fileURLWithPath: "/Users/deming/Downloads/迈从logo.svg")
+// Assets live next to this script so the icon can be rebuilt anywhere.
+let scriptDirectory = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+let logoURL = scriptDirectory.appendingPathComponent("assets/迈从logo.svg")
 var logoImage: NSImage?
 if let data = try? Data(contentsOf: logoURL) {
     logoImage = NSImage(data: data)

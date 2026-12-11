@@ -45,6 +45,12 @@ public enum SupportPaths {
     public static var bridgeResponsesDirectory: URL {
         bridgeDirectory.appendingPathComponent("responses", isDirectory: true)
     }
+
+    /// A light-show request written by the CLI and consumed by the running app,
+    /// so a demo never opens a second HID writer on the same keyboard.
+    public static var demoRequestFile: URL {
+        applicationSupport.appendingPathComponent("demo-request.json")
+    }
 }
 
 // MARK: - Wire model

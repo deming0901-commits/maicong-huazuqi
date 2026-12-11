@@ -159,6 +159,7 @@ final class AppState: ObservableObject {
         // aggregate state does not change in those cases, so a change-driven
         // write never happens and the light simply stays off. Re-assert it --
         // including while idle, which is exactly when nothing else writes.
+        consumeDemoRequest()
         if Date().timeIntervalSince(lastReassert) > 10 {
             lastReassert = Date()
             reassertLight()
@@ -301,6 +302,51 @@ final class AppState: ObservableObject {
             return String(format: "¥%.2f", balance)
         }
         return balanceError ?? tr("settings.balanceUnknown")
+    }
+
+    /// Plays a short light show on request (see `--demo`), then hands the bar
+    /// back to the live state. The running app owns the HID handle, so the CLI
+    /// only drops a request file instead of opening the keyboard itself.
+    private var demoDeadline: Date?
+    private var demoKind: SignalKind?
+
+    private struct DemoRequest: Decodable {
+        var kind: String
+        var until: TimeInterval
+    }
+
+    func consumeDemoRequest() {
+        let file = SupportPaths.demoRequestFile
+        if let data = try? Data(contentsOf: file),
+           let request = try? JSONDecoder().decode(DemoRequest.self, from: data) {
+            let now = Date().timeIntervalSince1970
+            if request.until > now {
+                let kind: SignalKind?
+                switch request.kind {
+                case "execution": kind = .execution
+                case "attention": kind = .attention
+                case "completion": kind = .completion
+                default: kind = nil
+                }
+                if kind != demoKind {
+                    demoKind = kind
+                    demoDeadline = Date(timeIntervalSince1970: request.until)
+                    let state: AggregateState = kind.map { .signal($0, preferences.appearance(for: $0)) } ?? .off
+                    lighting.preview(state)
+                    previewState = state
+                    lighting.note("demo: \(request.kind) for \(Int(request.until - now))s")
+                }
+                return
+            }
+            try? FileManager.default.removeItem(at: file)
+        }
+        if demoKind != nil {
+            demoKind = nil
+            demoDeadline = nil
+            lighting.clearPreview()
+            previewState = nil
+            lighting.note("demo: finished, back to the live state")
+        }
     }
 
     /// Forces one more write of whatever the bar should be showing, even

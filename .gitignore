@@ -1,4 +1,6 @@
 .build/
 dist/
 *.dmg
+*.pkg
 .DS_Store
+*.bak-harness-light
