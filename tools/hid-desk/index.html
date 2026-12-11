@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>迈从键盘调试台 · 灯光 / 滚轮 / 侧键</title>
+<style>
+  :root {
+    --bg:#0d1117; --panel:#161b22; --line:#243040; --ink:#e6edf3;
+    --dim:#8b949e; --accent:#58a6ff; --side:#f0b429; --wheel:#39d0d8;
+    --light:#7c8cf8; --other:#6e7681; --err:#f85149; --ok:#3fb950;
+  }
+  * { box-sizing:border-box; }
+  html,body { height:100%; margin:0; }
+  body {
+    background:var(--bg); color:var(--ink);
+    font:13px/1.5 -apple-system,"SF Mono",Menlo,monospace;
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  header {
+    padding:12px 16px; border-bottom:1px solid var(--line); background:var(--panel);
+    display:flex; flex-wrap:wrap; gap:10px; align-items:center;
+  }
+  h1 { font-size:14px; margin:0 12px 0 0; font-weight:600; letter-spacing:.3px; }
+  button {
+    background:#21262d; color:var(--ink); border:1px solid #30363d; border-radius:6px;
+    padding:6px 12px; font:inherit; cursor:pointer;
+  }
+  button:hover:not(:disabled) { background:#30363d; border-color:#8b949e; }
+  button:disabled { opacity:.45; cursor:default; }
+  button.primary { background:#1f6feb; border-color:#1f6feb; }
+  button.primary:hover:not(:disabled) { background:#388bfd; }
+  .chip {
+    display:inline-flex; gap:6px; align-items:center; padding:4px 10px;
+    border:1px solid var(--line); border-radius:999px; background:#0d1117; font-size:12px;
+  }
+  .chip b { font-variant-numeric:tabular-nums; }
+  .chip.side b { color:var(--side); }
+  .chip.wheel b { color:var(--wheel); }
+  .chip.light b { color:var(--light); }
+  .chip.total b { color:var(--accent); }
+  #devices { padding:8px 16px; border-bottom:1px solid var(--line); color:var(--dim); font-size:12px; }
+  #devices .dev { color:var(--ink); }
+  .toolbar {
+    padding:8px 16px; border-bottom:1px solid var(--line); display:flex; gap:8px;
+    align-items:center; flex-wrap:wrap; background:var(--panel);
+  }
+  .filters { display:flex; gap:6px; }
+  .filters button { padding:4px 10px; font-size:12px; }
+  .filters button.on { background:#1f6feb; border-color:#1f6feb; }
+  #log {
+    flex:1; overflow-y:auto; padding:8px 0 40px; scroll-behavior:smooth;
+  }
+  .row { display:grid; grid-template-columns:96px 58px 1fr; gap:10px; padding:2px 16px; }
+  .row:hover { background:#161b22; }
+  .t { color:var(--other); font-variant-numeric:tabular-nums; }
+  .k { font-weight:600; }
+  .k.side { color:var(--side); } .k.wheel { color:var(--wheel); }
+  .k.light { color:var(--light); } .k.other { color:var(--other); }
+  .k.err { color:var(--err); } .k.ok { color:var(--ok); }
+  .msg { color:var(--ink); word-break:break-all; }
+  .hex { color:var(--dim); }
+  #empty { padding:40px 16px; color:var(--dim); text-align:center; line-height:1.9; }
+  #empty code { background:#21262d; padding:2px 6px; border-radius:4px; color:#d2a8ff; }
+  footer { padding:6px 16px; border-top:1px solid var(--line); color:var(--dim); font-size:11px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>迈从键盘调试台</h1>
+  <button id="connect" class="primary">连接键盘</button>
+  <button id="disconnect" disabled>断开</button>
+  <span class="chip total">总报文 <b id="c-total">0</b></span>
+  <span class="chip side">侧键 <b id="c-side">0</b></span>
+  <span class="chip wheel">滚轮 <b id="c-wheel">0</b></span>
+  <span class="chip light">灯效 <b id="c-light">0</b></span>
+</header>
+
+<div id="devices">未连接。请用 Chrome / Edge 打开，点「连接键盘」并选择迈从设备。</div>
+
+<div class="toolbar">
+  <div class="filters">
+    <button data-filter="all" class="on">全部</button>
+    <button data-filter="side">只看侧键</button>
+    <button data-filter="wheel">只看滚轮</button>
+    <button data-filter="light">只看灯效</button>
+  </div>
+  <label style="display:flex;gap:6px;align-items:center;color:var(--dim)">
+    <input type="checkbox" id="autoscroll" checked> 自动滚动
+  </label>
+  <button id="clear">清空</button>
+  <button id="copy">复制日志</button>
+  <button id="download">下载日志</button>
+</div>
+
+<div id="log">
+  <div id="empty">
+    还没有报文。<br>
+    连接后依次试：<b>按侧键</b>、<b>滚一下滚轮</b>、<b>转动灯光</b>。<br>
+    想看清侧键的话，先在菜单栏退出「迈从滑祖器」，避免两个进程同时占用设备。
+  </div>
+</div>
+<footer>QHW 报文：reportId 0x4D，命令在 byte 4–5（小端）。侧键 = cmd 1792 且 bitmap 含 0x4000，或 cmd 783 滚轮模式变化。</footer>
+
+<script>
+"use strict";
+
+const REPORT_ID_QHW = 0x4D;
+
+// 本应用自己会写的命令：出现在这里说明是灯效/占用帧，不是按键。
+const HOST_COMMANDS = new Set([34, 512, 517, 770, 771, 779, 783]);
+
+const COMMAND_NAMES = {
+  34: "占用广播",
+  512: "读灯效槽",
+  517: "读配置",
+  770: "设置灯效模式",
+  771: "写灯效参数",
+  779: "写配置",
+  783: "滚轮模式",
+  1792: "侧键事件",
+  1794: "侧键按钮(有线)",
+  2304: "厂商 2304",
+  2305: "厂商 2305",
+  2309: "厂商 2309",
+};
+
+const CONSUMER = { 0xE9: "音量+", 0xEA: "音量-", 0xE2: "静音" };
+
+const state = {
+  devices: [],
+  filter: "all",
+  counts: { total: 0, side: 0, wheel: 0, light: 0 },
+  lines: [],
+};
+
+const $ = (id) => document.getElementById(id);
+const log = $("log");
+
+function nowStamp() {
+  const d = new Date();
+  const p = (n, w = 2) => String(n).padStart(w, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+}
+
+function hex(bytes, limit = 24) {
+  const out = [];
+  for (let i = 0; i < Math.min(bytes.length, limit); i++) out.push(bytes[i].toString(16).padStart(2, "0").toUpperCase());
+  return out.join(" ") + (bytes.length > limit ? ` …(${bytes.length})` : "");
+}
+
+/** QHW frames may arrive with or without the report id byte. Normalise. */
+function withReportId(reportId, data) {
+  if (data.length && data[0] === REPORT_ID_QHW) return data;
+  const raw = new Uint8Array(data.length + 1);
+  raw[0] = reportId;
+  raw.set(data, 1);
+  return raw;
+}
+
+function commandOf(raw) {
+  if (raw.length < 6 || raw[0] !== REPORT_ID_QHW) return null;
+  return raw[4] | (raw[5] << 8);
+}
+
+function decodeQHW(raw) {
+  const cmd = commandOf(raw);
+  if (cmd === null) return null;
+
+  if (cmd === 783 && raw.length > 8) {
+    const mode = raw[8];
+    const label = ["音量", "亮度", "滚轮"][mode] || `未知(${mode})`;
+    return { kind: "side", msg: `滚轮模式 → <b>${mode} ${label}</b>` };
+  }
+
+  if (cmd === 1792) {
+    const bitmap = raw.length > 9 ? (raw[8] | (raw[9] << 8)) : 0;
+    const mode = raw.length > 26 ? raw[26] : -1;
+    if (bitmap & 0x4000) {
+      return { kind: "side", msg: `侧键按下（厂商事件），滚轮模式=${mode}` };
+    }
+    if (bitmap === 0x4) {
+      return { kind: "side", msg: `滚轮转动事件（厂商上报），滚轮模式=${mode}` };
+    }
+    return { kind: "other", msg: `1792 事件 bitmap=0x${bitmap.toString(16)} 模式=${mode}` };
+  }
+
+  if (cmd === 1794) {
+    const pressed = raw.length > 9 && raw[8] === 1 && raw[9] === 1;
+    return { kind: "side", msg: pressed ? "侧键按下（有线按钮事件）" : "侧键松开（有线按钮事件）" };
+  }
+
+  if (HOST_COMMANDS.has(cmd)) {
+    const extra = [];
+    if (raw.length > 8) extra.push(`enabled=${raw[8]}`);
+    if (raw.length > 9) extra.push(`亮度=${raw[9]}`);
+    if (raw.length > 11) extra.push(`rgb=${raw[11]},${raw[12]},${raw[13]}`);
+    return { kind: "light", msg: `${COMMAND_NAMES[cmd] || "灯效"} (cmd ${cmd}) ${extra.join(" ")}` };
+  }
+
+  return { kind: "other", msg: `${COMMAND_NAMES[cmd] || "未知命令"} (cmd ${cmd})` };
+}
+
+function decodeShort(reportId, data) {
+  // Mouse / consumer style reports: no QHW header.
+  if (data.length >= 4) {
+    const buttons = data[0];
+    const wheel = data[3] | 0;
+    const parts = [];
+    if (buttons) parts.push(`buttons=0x${buttons.toString(16).padStart(2, "0")}`);
+    if (buttons & 0x10) parts.push("<b>前进键按下</b>");
+    if (wheel) parts.push(`滚轮 ${wheel > 0 ? "+" : ""}${wheel}`);
+    if (parts.length) return { kind: wheel ? "wheel" : "side", msg: parts.join(" · ") };
+  }
+  if (data.length === 2 || data.length === 3) {
+    const usage = data[0] | (data.length > 1 ? data[1] << 8 : 0);
+    const name = CONSUMER[usage];
+    if (name) return { kind: usage === 0xE2 ? "side" : "wheel", msg: `多媒体键 ${name}（0x${usage.toString(16).toUpperCase()}）` };
+  }
+  return null;
+}
+
+function append(kind, msg, raw, reportLabel) {
+  state.counts.total++;
+  state.counts[kind] = (state.counts[kind] || 0) + 1;
+
+  const line = { kind, msg, t: nowStamp(), hex: raw ? hex(raw) : "", reportLabel };
+  state.lines.push(line);
+
+  if (state.filter !== "all" && state.filter !== kind) {
+    updateCounters();
+    return;
+  }
+
+  const empty = $("empty");
+  if (empty) empty.remove();
+
+  const row = document.createElement("div");
+  row.className = "row";
+  row.innerHTML =
+    `<span class="t">${line.t}</span>` +
+    `<span class="k ${kind}">${kindLabel(kind)}</span>` +
+    `<span class="msg">${msg}${raw ? ` <span class="hex">[${line.reportLabel}] ${line.hex}</span>` : ""}</span>`;
+  log.appendChild(row);
+
+  while (log.childElementCount > 4000) log.removeChild(log.firstElementChild);
+  if ($("autoscroll").checked) log.scrollTop = log.scrollHeight;
+
+  updateCounters();
+}
+
+function kindLabel(kind) {
+  return { side: "侧键", wheel: "滚轮", light: "灯效", other: "其他", err: "错误", ok: "状态" }[kind] || kind;
+}
+
+function updateCounters() {
+  $("c-total").textContent = state.counts.total;
+  $("c-side").textContent = state.counts.side || 0;
+  $("c-wheel").textContent = state.counts.wheel || 0;
+  $("c-light").textContent = state.counts.light || 0;
+}
+
+function handleReport(event, device) {
+  const data = new Uint8Array(event.data.buffer, event.data.byteOffset, event.data.byteLength);
+  const raw = withReportId(event.reportId, data);
+  const label = `id=0x${event.reportId.toString(16).toUpperCase()}`;
+
+  const qhw = decodeQHW(raw);
+  if (qhw) return append(qhw.kind, qhw.msg, raw, label);
+
+  const short = decodeShort(event.reportId, data);
+  if (short) return append(short.kind, short.msg, raw, label);
+
+  append("other", `未识别报文（${data.length} 字节）`, raw, label);
+}
+
+function describeDevice(device) {
+  const collections = (device.collections || [])
+    .map((c) => `0x${(c.usagePage || 0).toString(16).toUpperCase()}/0x${(c.usage || 0).toString(16).toUpperCase()}`)
+    .join(" ");
+  return `${device.productName || "(无名)"} · VID 0x${device.vendorId.toString(16).toUpperCase()} PID 0x${device.productId.toString(16).toUpperCase()} · ${collections}`;
+}
+
+async function connect() {
+  if (!navigator.hid) {
+    alert("这个浏览器不支持 WebHID。请用 Chrome 或 Edge 打开本页。");
+    return;
+  }
+  try {
+    const devices = await navigator.hid.requestDevice({
+      filters: [{ vendorId: 0x3837 }, { vendorId: 0x41e4 }, { vendorId: 0x3554 }],
+    });
+    if (!devices.length) return;
+    for (const device of devices) {
+      if (!device.opened) await device.open();
+      state.devices.push(device);
+      device.addEventListener("inputreport", (e) => handleReport(e, device));
+    }
+    $("devices").innerHTML = state.devices.map((d) => `<div class="dev">${describeDevice(d)}</div>`).join("");
+    $("connect").disabled = true;
+    $("disconnect").disabled = false;
+    append("ok", `已连接 ${state.devices.length} 个设备`, null, "system");
+  } catch (err) {
+    append("err", `连接失败：${err.message}`, null, "system");
+  }
+}
+
+async function disconnectAll() {
+  for (const device of state.devices) {
+    try { await device.close(); } catch {}
+  }
+  state.devices = [];
+  $("devices").textContent = "已断开。";
+  $("connect").disabled = false;
+  $("disconnect").disabled = true;
+}
+
+$("connect").addEventListener("click", connect);
+$("disconnect").addEventListener("click", disconnectAll);
+$("clear").addEventListener("click", () => {
+  state.lines = [];
+  state.counts = { total: 0, side: 0, wheel: 0, light: 0 };
+  log.innerHTML = "";
+  updateCounters();
+});
+$("copy").addEventListener("click", async () => {
+  const text = state.lines.map((l) => `${l.t}\t${kindLabel(l.kind)}\t${stripTags(l.msg)}\t${l.hex}`).join("\n");
+  try { await navigator.clipboard.writeText(text); $("copy").textContent = "已复制"; setTimeout(() => ($("copy").textContent = "复制日志"), 1200); }
+  catch { alert("复制失败，请用「下载日志」。"); }
+});
+$("download").addEventListener("click", () => {
+  const text = state.lines.map((l) => `${l.t}\t${kindLabel(l.kind)}\t${stripTags(l.msg)}\t${l.hex}`).join("\n");
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `mchose-hid-${Date.now()}.txt`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+document.querySelectorAll(".filters button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".filters button").forEach((b) => b.classList.remove("on"));
+    btn.classList.add("on");
+    state.filter = btn.dataset.filter;
+    rerender();
+  });
+});
+
+function stripTags(html) { return html.replace(/<[^>]+>/g, ""); }
+
+function rerender() {
+  log.innerHTML = "";
+  const shown = state.lines.filter((l) => state.filter === "all" || l.kind === state.filter);
+  for (const line of shown) {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML =
+      `<span class="t">${line.t}</span>` +
+      `<span class="k ${line.kind}">${kindLabel(line.kind)}</span>` +
+      `<span class="msg">${line.msg}${line.hex ? ` <span class="hex">[${line.reportLabel}] ${line.hex}</span>` : ""}</span>`;
+    log.appendChild(row);
+  }
+  if (!shown.length) {
+    log.innerHTML = `<div id="empty">这一分类还没有报文。</div>`;
+  } else if ($("autoscroll").checked) {
+    log.scrollTop = log.scrollHeight;
+  }
+}
+
+updateCounters();
+</script>
+</body>
+</html>
