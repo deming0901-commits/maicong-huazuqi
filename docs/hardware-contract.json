@@ -1,0 +1,112 @@
+{
+  "schema": "harness-light/hardware-contract@1",
+  "purpose": "Everything this app assumes about the keyboard. Fill this in for a new model, then update the code locations listed in porting.points.",
+  "applies_to": {
+    "repo": "maicong-huazuqi",
+    "commit": "v1.12.2",
+    "language": "Swift 5.9 / macOS 13+ / SwiftPM"
+  },
+  "invariants": {
+    "note": "The upper layers only ever speak these two types. Keep their meaning, change only the translation.",
+    "input_to_app": "AggregateState (off | execution | attention | completion)",
+    "output_from_app": "LightBarState (on, color, brightness, pattern, effectMode, speed, direction, colorIndex, ledCount)",
+    "events_from_keyboard": "KeyboardEvent (wheel | sideKey | summon | longPress)"
+  },
+  "device": {
+    "vendorId": 14391,
+    "productIds": [8233, 4117],
+    "productNameHints": ["G87"],
+    "transport": "usb",
+    "supportsBluetooth": false,
+    "preferWiredWhenBothPresent": true,
+    "interfaces": {
+      "vendorControl": { "usagePage": 65280, "usage": 1, "purpose": "lighting + vendor events" },
+      "mouse": { "usagePage": 1, "usage": 2, "purpose": "wheel deltas and mouse-button side key" },
+      "consumer": { "usagePage": 12, "usage": 1, "purpose": "media-key side key mapping" },
+      "keyboard": { "usagePage": 1, "usage": 6, "purpose": "F13-F20 side key mapping" }
+    }
+  },
+  "lighting": {
+    "ledCount": 12,
+    "supportsColor": true,
+    "supportsBrightness": true,
+    "brightnessRange": [1, 100],
+    "firmwareEffects": { "still": 3, "flowing": 1, "neon": 2, "breathing": 4 },
+    "appDrivenEffects": ["progress", "breathe"],
+    "writeSequence": [
+      { "command": 512, "role": "open the effect slot (required before writing params)" },
+      { "command": 771, "role": "write color / brightness / speed / direction" },
+      { "command": 770, "role": "enable the effect (without this the bar stays dark)" },
+      { "command": 779, "role": "optional profile write-back, layout is model specific" }
+    ],
+    "keepAliveSeconds": 3,
+    "idleReassertSeconds": 10,
+    "occupancy": { "required": true, "command": 34, "everySeconds": 4 }
+  },
+  "sideKey": {
+    "nativeWheelModeToggle": true,
+    "eventForms": [
+      { "kind": "vendorEvent", "command": 1792, "bitmapMask": 16384, "modeByte": 26, "confidence": "verified" },
+      { "kind": "wheelModeReport", "command": 783, "modeByteOffset": 8, "confidence": "verified", "note": "firmware toggles 2 <-> 0; treat any non-echo report as a press" },
+      { "kind": "wiredButton", "command": 1794, "pressBytes": [8, 9], "pressValues": [1, 1], "confidence": "verified" },
+      { "kind": "mouseForward", "usagePage": 1, "usage": 2, "buttonMask": 16, "confidence": "verified" },
+      { "kind": "consumerMute", "usagePage": 12, "usage": 226, "confidence": "verified" },
+      { "kind": "functionKeys", "usageRange": [104, 111], "confidence": "verified" }
+    ],
+    "echoGuardSeconds": 0.25,
+    "modeRestoreCommand": 783,
+    "modeRestoreValue": 2
+  },
+  "wheel": {
+    "source": "standard mouse interface, NOT a CGEventTap",
+    "reportShape": "[id, buttons, dx, dy, wheel]",
+    "wheelByteIndex": 4,
+    "deltaPerNotch": 1,
+    "debounceMs": 4,
+    "gesture": { "accumulate": true, "commitAfterMs": 220, "oneSlideEquals": "one level" },
+    "mediaModeHeal": true
+  },
+  "reasoningLadder": {
+    "levels": ["off", "low", "high", "max", "team"],
+    "wrap": false,
+    "teamToggle": "agentTeams.setEnabled(agent, bool)",
+    "targets": "explicit session + every blank draft session"
+  },
+  "confidenceLevels": {
+    "verified": "measured on this keyboard",
+    "sourced": "from vendor driver resources, not measured",
+    "unknown": "must be probed before use"
+  },
+  "porting": {
+    "guide": "docs/PORTING-KIT.md",
+    "points": [
+      { "capability": "device discovery", "file": "Sources/HarnessLightCore/HIDController.swift", "symbols": ["vendorIDs", "g87V3ProductIDs", "isG87V3", "select"], "action": "replace vendor/product ids and the selection rule" },
+      { "capability": "frame format", "file": "Sources/HarnessLightCore/MchoseProtocol.swift", "symbols": ["QHW", "qhwFrame", "qhwChecksum", "sideBarReports", "occupyFrame"], "action": "reimplement for the new protocol" },
+      { "capability": "lighting write", "file": "Sources/HarnessLightCore/LightingController.swift", "symbols": ["reports(for:", "refreshConnection", "startOccupyHeartbeat", "forceWheelMode"], "action": "route to the new protocol; keep the 3s/10s cadence" },
+      { "capability": "input parsing", "file": "Sources/HarnessLightCore/KeyboardMonitor.swift", "symbols": ["start", "handleWheelReport", "handleVendor", "VendorEvent"], "action": "parse the new reports into KeyboardEvent" },
+      { "capability": "defaults", "file": "Sources/HarnessLightCore/Model.swift", "symbols": ["LightBarState.ledCount", "Preferences.init", "SignalEffect.firmwareMode"], "action": "update led count and default looks" }
+    ],
+    "doNotTouch": [
+      "StatusStore.swift", "Bridge.swift", "ModelSwitcher.swift", "HarnessApp.swift",
+      "DSHSingleton.swift", "UserActivity.swift", "Views.swift", "StatusIcon.swift",
+      "bridge-plugin/index.js"
+    ],
+    "verify": {
+      "enumerate": "--probe",
+      "rawReports": "--vendor-dump",
+      "selectionOnly": "--vendor-probe",
+      "webMonitor": "tools/hid-desk/ (WebHID page)",
+      "lightShow": "--demo execution 5",
+      "selfTest": ".build/release/SelfTest"
+    }
+  },
+  "traps": [
+    "one physical key can emit several different reports; recognise all of them",
+    "the device echoes your own writes back as key events; ignore them inside a short window",
+    "judging a press by 'value != default' drops every toggle that lands back on the default",
+    "'process exists' is not 'window exists' on Electron targets",
+    "custom lighting is cleared by firmware events and wireless sleep; keep re-asserting",
+    "never identify a keyboard by vendor id alone",
+    "profile byte layouts differ per model; do not copy offsets"
+  ]
+}

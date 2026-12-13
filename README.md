@@ -113,6 +113,9 @@ docs/                          关键资料（见下）
 |---|---|
 | [`docs/AI-KEY-FACTS.md`](docs/AI-KEY-FACTS.md) | 协议、HID 接口、侧键、灯效、桥接、余额的结构化事实（带可信度标记） |
 | [`docs/device-profiles.json`](docs/device-profiles.json) | 机器可读的型号 / 命令 / 接口表 |
+| [`docs/PORTING-KIT.md`](docs/PORTING-KIT.md) | **换任意键盘的移植套件（给 AI 读）**：硬件契约、适配点、步骤、验收、陷阱 |
+| [`docs/hardware-contract.json`](docs/hardware-contract.json) | 机器可读的硬件契约（能力、接口、命令、代码位置、陷阱） |
+| [`docs/porting/AdapterSkeleton.swift`](docs/porting/AdapterSkeleton.swift) | 填空式适配层骨架 |
 | [`docs/PORTING-OTHER-MODELS.md`](docs/PORTING-OTHER-MODELS.md) | 适配其它迈从型号的步骤与验证清单 |
 | [`docs/COLD-START-RULES.md`](docs/COLD-START-RULES.md) | 侧键冷启动的四条硬规则（踩过的坑） |
 | [`docs/使用说明书.md`](docs/使用说明书.md) | 面向使用者的说明书 |
